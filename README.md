@@ -1,5 +1,7 @@
 # hdslave Machine
 
+> **Work in progress.**
+
 **An 18-engine multi-machine synthesizer and drum groove voice in the style of Elektron's machines, as a CLAP plug-in for the Akai MPC Sample.**
 
 <table>
