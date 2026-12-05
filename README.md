@@ -17,7 +17,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). Releases in this repo stay MPC Sample-only for now while the desktop builds are being finalized.
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.0). Switch between 18 distinct synthesis and percussion engines on the fly:
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.1). Switch between 18 distinct synthesis and percussion engines on the fly:
 
 - **FM TONE:** an 8-voice, four-operator FM synthesizer with 8 algorithms and dedicated modulator envelopes.
 - **Seven drum machines:** BD, SD, CP, HH, CY/CB, EFM DRUM, and GND.
@@ -269,6 +269,10 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 - PLUCK's low notes at 96 kHz;
 - every parameter's text read back as itself (each Data under each machine);
 - the host's copy of a Data value right after a machine change in the same block;
+- a machine change's Data resets, and a Data value told back after one, kept when a host refuses them (its event
+  queue full) or flushes with no queue, then told once with their current values and still unrecorded, after the
+  next call's own events (a value the host set meanwhile is the last it hears), with a request to be run again
+  (never a flush asked from inside a flush that had no queue);
 - a key played again before its note-off (striking alone, not stacked), and note-offs and chokes by note id;
 - two hits on one frame (the louder plays; KIT's closed hat beats an open one either way round), the sustain
   pedal, ties and slides (CC 68/84), CC 121, a velocity-0 note-on's own note id, refused future-version states

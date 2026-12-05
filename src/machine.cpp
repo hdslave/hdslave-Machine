@@ -73,10 +73,13 @@ const char* padsJson()
     return json;
 }
 
+constexpr uint32_t rowWords = (paramCount + 63) / 64;
+
 struct Plugin
 {
     clap_plugin clap {};
     const clap_host* host = nullptr;
+    const clap_host_params* hostParams = nullptr;
     // Every parameter's value, by table row. The audio thread writes it from events; the main thread reads it, and
     // writes it when a state or preset is loaded. The engine notices those at the next block.
     std::atomic<float> values[paramCount];
@@ -91,6 +94,11 @@ struct Plugin
     // frame (events stamped past it answered there).
     bool resetThisBlock = false;
     uint32_t lastFrame = 0;
+    // Values the plug-in set itself that the host has not heard yet (its queue was full, or a flush came without one),
+    // by table row. Each is told again, as it is by then, at the end of the next process or flush; those two never
+    // overlap, so these are plain. `unreported` says whether any row may be waiting.
+    uint64_t unreportedRows[rowWords] {};
+    bool unreported = false;
     // The machine before KIT: going back to it from KIT keeps its Data as they were. A state keeps it; a preset, or a
     // state from before it was kept, leaves it unknown (kindCount), so leaving KIT then resets Data.
     std::atomic<uint8_t> beforeKit { fmTone };
@@ -121,15 +129,63 @@ uint8_t slotMachineOf (const Plugin& p, uint32_t slot)
 }
 
 // A value the plug-in set itself, told to the host. Not a move of the user's: a recording host leaves it out.
-void pushValue (const clap_output_events* out, uint32_t time, uint32_t id, float value)
+// False when there is no queue or the host refused it.
+bool pushValue (const clap_output_events* out, uint32_t time, uint32_t id, float value)
 {
-    if (out == nullptr) return;
+    if (out == nullptr) return false;
     clap_event_param_value e {};
     e.header = { sizeof (e), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_DONT_RECORD };
     e.param_id = id;
     e.note_id = e.port_index = e.channel = e.key = -1;
     e.value = value;
-    out->try_push (out, &e.header);
+    return out->try_push (out, &e.header);
+}
+
+// Row `index`'s value as it is now, told to the host; kept to tell later if the host has no room or no queue, so a
+// report is never lost and a later one of the same row replaces it.
+void tell (Plugin& p, const clap_output_events* out, uint32_t time, int index)
+{
+    const uint64_t bit = 1ull << (index & 63);
+    if (pushValue (out, time, paramAt ((uint32_t) index).id, p.values[index].load (std::memory_order_relaxed)))
+        p.unreportedRows[index >> 6] &= ~bit;
+    else
+        p.unreportedRows[index >> 6] |= bit, p.unreported = true;
+}
+
+// The values the host has not heard yet, told again, each as it is now: after the call's own events (at `time`, the
+// block's last frame or the flush's), so a value the host set since is the last it hears, never a stale default.
+void tellUnreported (Plugin& p, const clap_output_events* out, uint32_t time)
+{
+    if (! p.unreported) return;
+    for (uint32_t i = 0; i < paramCount; ++i)
+    {
+        const uint64_t bit = 1ull << (i & 63);
+        if ((p.unreportedRows[i >> 6] & bit) == 0) continue;
+        if (! pushValue (out, time, paramAt (i).id, p.values[i].load (std::memory_order_relaxed))) return; // still no room
+        p.unreportedRows[i >> 6] &= ~bit;
+    }
+    p.unreported = false;
+}
+
+// Values still untold at the end of a process or flush: ask to be called again, since a host may not run a sleeping
+// instrument. A flush that came with no queue at all asks for no other flush from inside it (a host that answered
+// with another such flush would loop); the next flush with a queue, or the next block, tells them.
+void askToReport (Plugin& p, bool flushWithoutQueue)
+{
+    if (! p.unreported) return;
+    uint64_t rows = 0;
+    for (uint64_t word : p.unreportedRows) rows |= word;
+    if (rows == 0)
+    {
+        p.unreported = false;
+        return;
+    }
+    if (p.active)
+    {
+        if (p.host->request_process != nullptr) p.host->request_process (p.host);
+    }
+    else if (! flushWithoutQueue && p.hostParams != nullptr && p.hostParams->request_flush != nullptr)
+        p.hostParams->request_flush (p.host);
 }
 
 // Stores a value; on the audio thread (`live`) the engine takes it at once. The main thread's go between
@@ -157,8 +213,9 @@ void endMain (Plugin& p)
 }
 
 // A machine changed by hand or automation: its Data start from the new machine's defaults (as on the hardware), and
-// the host hears of each. A state or preset sets Data itself, so it never comes here.
-void newMachine (Plugin& p, uint32_t id, float before, float after, uint32_t time, const clap_output_events* out, bool live)
+// the host hears of each (`toHost`: an automated change, told through `out` or kept until there is room; the page's
+// edits ask the host to read every value again instead). A state or preset sets Data itself, so it never comes here.
+void newMachine (Plugin& p, uint32_t id, float before, float after, uint32_t time, const clap_output_events* out, bool live, bool toHost)
 {
     if ((int) before == (int) after) return;
     uint32_t slot = 0, field = 0;
@@ -176,7 +233,7 @@ void newMachine (Plugin& p, uint32_t id, float before, float after, uint32_t tim
         {
             const float def = dataSpec (kind, k).used() ? dataSpec (kind, k).def : 0.0f;
             store (p, dataId (k), def, live);
-            pushValue (out, time, dataId (k), def);
+            if (toHost) tell (p, out, time, paramIndex (dataId (k)));
         }
     }
     else if (kitField (id, slot, field) && field == ParamId::kitMachine)
@@ -187,7 +244,7 @@ void newMachine (Plugin& p, uint32_t id, float before, float after, uint32_t tim
         {
             const float def = dataSpec (kind, k).used() ? dataSpec (kind, k).def : 0.0f;
             store (p, kitDataId (slot, k), def, live);
-            pushValue (out, time, kitDataId (slot, k), def);
+            if (toHost) tell (p, out, time, paramIndex (kitDataId (slot, k)));
         }
     }
 }
@@ -283,10 +340,10 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
             const float value = clampParam (info, (float) v->value);
             const float before = p.applied[index];
             store (p, info.id, value, true);
-            if (info.text == Text::machine || info.text == Text::kitMachine) newMachine (p, info.id, before, value, time, out, true);
+            if (info.text == Text::machine || info.text == Text::kitMachine) newMachine (p, info.id, before, value, time, out, true, true);
             // A Data value the host sets after a machine's reset in the same block: told back, so the host's copy is
             // this value and not the reset's default it heard a moment before.
-            else if (p.resetThisBlock && dataOf (info.id) >= 0) pushValue (out, time, info.id, value);
+            else if (p.resetThisBlock && dataOf (info.id) >= 0) tell (p, out, time, index);
             break;
         }
         case CLAP_EVENT_NOTE_ON:
@@ -337,12 +394,14 @@ void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const 
         store (p, info.id, value, false);
         if (info.text == Text::machine || info.text == Text::kitMachine)
         {
-            newMachine (p, info.id, before, value, 0, out, false);
+            newMachine (p, info.id, before, value, 0, out, false, true);
             reset |= (int) before != (int) value;
         }
-        else if (reset && dataOf (info.id) >= 0) pushValue (out, 0, info.id, value); // as handle() does
+        else if (reset && dataOf (info.id) >= 0) tell (p, out, 0, index); // as handle() does
     }
     endMain (p);
+    tellUnreported (p, out, 0); // after the host's own values, which the current ones already hold
+    askToReport (p, out == nullptr);
 }
 
 const clap_plugin_params paramsExtension { paramsCount, paramsInfo, paramsValue, paramsToText, paramsFromText, paramsFlush };
@@ -478,7 +537,7 @@ void applyEdit (Plugin& p, const ui::Edit& e)
     const float value = clampParam (par, par.min + std::min (1.0f, std::max (0.0f, e.value)) * (par.max - par.min));
     const float before = p.values[index].load (std::memory_order_relaxed);
     store (p, e.id, value, false);
-    if (par.text == Text::machine || par.text == Text::kitMachine) newMachine (p, e.id, before, value, 0, nullptr, false);
+    if (par.text == Text::machine || par.text == Text::kitMachine) newMachine (p, e.id, before, value, 0, nullptr, false, false);
 }
 
 bool screenDraw (const void* plugin, const melodee_screen_frame_t* c)
@@ -703,6 +762,7 @@ bool pluginInit (const clap_plugin* plugin)
 {
     auto& p = of (plugin);
     (void) padsJson();
+    p.hostParams = static_cast<const clap_host_params*> (p.host->get_extension (p.host, CLAP_EXT_PARAMS));
 #if MACHINE_SCREEN
     p.screenHost = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
 #endif
@@ -830,6 +890,8 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
 #else
     (void) heard;
 #endif
+    tellUnreported (p, process->out_events, p.lastFrame); // after the block's own events, at its last frame
+    askToReport (p, false);
     return p.engine.voicesOn() > 0 ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_CONTINUE_IF_NOT_QUIET;
 }
 

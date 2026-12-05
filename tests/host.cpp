@@ -81,14 +81,26 @@ struct Events
     void sort() { std::stable_sort (list.begin(), list.end(), [] (const Any& a, const Any& b) { return a.header.time < b.header.time; }); }
 };
 
+// The host's queue of output events: what it took, with each value's flags and frame. `refuse` makes it a full one.
 struct OutEvents
 {
     std::vector<std::pair<clap_id, double>> values;
+    std::vector<uint32_t> flags, times;
+    bool refuse = false;
+    int refused = 0;
     clap_output_events out { this, [] (const clap_output_events* o, const clap_event_header* h) {
+        auto* self = static_cast<OutEvents*> (o->ctx);
+        if (self->refuse)
+        {
+            ++self->refused;
+            return false;
+        }
         if (h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_PARAM_VALUE)
         {
             const auto* v = reinterpret_cast<const clap_event_param_value*> (h);
-            static_cast<OutEvents*> (o->ctx)->values.push_back ({ v->param_id, v->value });
+            self->values.push_back ({ v->param_id, v->value });
+            self->flags.push_back (h->flags);
+            self->times.push_back (h->time);
         }
         return true;
     } };
@@ -885,6 +897,141 @@ void hostCopies()
     p.out_events = &ignored.out;
     fm.plugin->process (fm.plugin, &p);
     CHECK (std::fabs (frequency (l2, 1200, 4800, 48000) - 392.0) < 4.0); // 60 choked, 67 (G4) sounding
+}
+
+// 0.2.1: the values Machine sets itself (a new machine's Data reset, a Data value told back after one) survive a host
+// that refuses them, its queue full: each is told later, once, with the value it has then and still DONT_RECORD, and
+// the plug-in asks to be run again (a block when active, a flush when not). A flush with no queue at all keeps its
+// reports too, and asks for no flush from inside it: a host that answered with another such flush would loop.
+void refusedReports()
+{
+    std::vector<float> l, r;
+    // The ten Data rows `prefix` (a KIT slot's, or none) names: each told exactly once, as it is now, unrecorded, at
+    // `frame` (a block's last, after its own events; a flush's 0).
+    const auto toldOnce = [] (Instance& m, const OutEvents& out, const std::string& prefix, uint32_t frame) {
+        CHECK (out.values.size() == 10);
+        for (char k = 'A'; k <= 'J'; ++k)
+        {
+            const std::string name = prefix + "Data " + k;
+            int seen = 0;
+            for (size_t i = 0; i < out.values.size(); ++i)
+                if (out.values[i].first == m.id (name))
+                {
+                    ++seen;
+                    CHECK (out.values[i].second == m.value (name) && (out.flags[i] & CLAP_EVENT_DONT_RECORD) != 0 && out.times[i] == frame);
+                }
+            if (seen != 1) std::printf ("FAIL %s told %d times\n", name.c_str(), seen), ++failures;
+            ++checks;
+        }
+    };
+    // Automation to another machine (TERRAIN; KIT slot 3 from CP to EFM DRUM), Data B set after its reset on the same
+    // frame, all refused; then the next block tells them.
+    for (int slot : { -1, 2 })
+    {
+        Instance m;
+        const std::string prefix = slot < 0 ? "" : "Kit " + std::to_string (slot + 1) + " ";
+        m.setup ({ { "Machine", slot < 0 ? 1.0 : 8.0 } });
+        OutEvents out;
+        out.refuse = true;
+        const int wakes = processRequests, flushes = flushRequests;
+        m.render (0.01, { { 0, At::param, 0, slot < 0 ? 9.0 : 5.0, prefix + "Machine" }, { 0, At::param, 0, 0.9, prefix + "Data B" } }, l, r, 128, &out);
+        CHECK (out.values.empty() && out.refused >= 11 && processRequests > wakes && flushRequests == flushes);
+        CHECK (std::fabs (m.value (prefix + "Data B") - 0.9) < 1e-6);
+        out.refuse = false;
+        m.render (0.01, {}, l, r, 128, &out); // four blocks: the first tells them, the rest nothing more
+        toldOnce (m, out, prefix, 127);
+    }
+    // Inactive: a flush with no queue changes the machine. Nothing is asked from inside it; a refused flush asks for
+    // another; the next one with room tells all ten, once.
+    {
+        Instance m;
+        m.setup ({ { "Machine", 1 } });
+        m.plugin->stop_processing (m.plugin);
+        m.plugin->deactivate (m.plugin);
+        const int wakes = processRequests, flushes = flushRequests;
+        Events change, none;
+        change.param (0, m.id ("Machine"), 9);
+        m.params->flush (m.plugin, &change.in, nullptr);
+        m.params->flush (m.plugin, &none.in, nullptr);
+        CHECK (m.value ("Machine") == 9 && flushRequests == flushes && processRequests == wakes);
+        OutEvents out;
+        out.refuse = true;
+        m.params->flush (m.plugin, &none.in, &out.out);
+        CHECK (out.refused > 0 && flushRequests > flushes && processRequests == wakes);
+        out.refuse = false;
+        m.params->flush (m.plugin, &none.in, &out.out);
+        toldOnce (m, out, "", 0);
+        const int asked = flushRequests;
+        m.params->flush (m.plugin, &none.in, &out.out);
+        CHECK (out.values.size() == 10 && flushRequests == asked);
+        CHECK (m.plugin->activate (m.plugin, m.rate, 1, 4096));
+        CHECK (m.plugin->start_processing (m.plugin));
+    }
+    // A report kept by a flush with no queue reaches the host in the first block after activation.
+    {
+        Instance m;
+        m.setup ({ { "Machine", 8 } });
+        m.plugin->stop_processing (m.plugin);
+        m.plugin->deactivate (m.plugin);
+        Events change;
+        change.param (0, m.id ("Kit 3 Machine"), 5);
+        m.params->flush (m.plugin, &change.in, nullptr);
+        CHECK (m.plugin->activate (m.plugin, m.rate, 1, 4096));
+        CHECK (m.plugin->start_processing (m.plugin));
+        OutEvents out;
+        m.render (0.01, {}, l, r, 128, &out);
+        toldOnce (m, out, "Kit 3 ", 127);
+    }
+    // The host's own value outlasts a retried report: after a refused change to TERRAIN, the host sets Data B at frame
+    // 0 of the next block (or in the next flush), with room for everything. The last Data B it hears is its own 0.9,
+    // as Machine holds it; the other Data arrive at TERRAIN's defaults.
+    {
+        Instance terrain;
+        terrain.setup ({ { "Machine", 1 } });
+        terrain.setup ({ { "Machine", 9 } });
+        const auto lastHeard = [] (const OutEvents& out, clap_id id) {
+            double v = -1.0;
+            for (const auto& [i, value] : out.values)
+                if (i == id) v = value;
+            return v;
+        };
+        for (bool active : { true, false })
+        {
+            Instance m;
+            m.setup ({ { "Machine", 1 } });
+            if (! active)
+            {
+                m.plugin->stop_processing (m.plugin);
+                m.plugin->deactivate (m.plugin);
+            }
+            OutEvents out;
+            out.refuse = true;
+            Events change, own;
+            change.param (0, m.id ("Machine"), 9);
+            own.param (0, m.id ("Data B"), 0.9);
+            if (active) m.render (0.01, { { 0, At::param, 0, 9.0, "Machine" } }, l, r, 128, &out);
+            else m.params->flush (m.plugin, &change.in, &out.out);
+            CHECK (out.values.empty() && out.refused > 0 && m.value ("Machine") == 9);
+            out.refuse = false;
+            if (active) m.render (0.01, { { 0, At::param, 0, 0.9, "Data B" } }, l, r, 128, &out);
+            else m.params->flush (m.plugin, &own.in, &out.out);
+            CHECK (std::fabs (m.value ("Data B") - 0.9) < 1e-6);
+            for (char k = 'A'; k <= 'J'; ++k)
+            {
+                const std::string name = std::string ("Data ") + k;
+                const double heard = lastHeard (out, m.id (name));
+                if (heard != m.value (name) || (k != 'B' && heard != terrain.value (name)))
+                    std::printf ("FAIL %s, %s: the host last heard %.4f, Machine holds %.4f\n", active ? "a block" : "a flush", name.c_str(), heard,
+                                 m.value (name)), ++failures;
+                ++checks;
+            }
+            if (! active)
+            {
+                CHECK (m.plugin->activate (m.plugin, m.rate, 1, 4096));
+                CHECK (m.plugin->start_processing (m.plugin));
+            }
+        }
+    }
 }
 
 // The engine review's findings, each held to: a machine changed while notes sound (every pair, and KIT's slots)
@@ -1944,6 +2091,7 @@ int main (int argc, char** argv)
     struckAmpEnvelopes();
     screen();
     hostCopies();
+    refusedReports();
     engineFindings();
     stateAndPresets();
     kitAndStates();
