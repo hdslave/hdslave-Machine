@@ -6,6 +6,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -44,6 +45,7 @@ struct StrictHostCtx
     int presetLoadedCalls = 0;
     int stateDirtyCalls = 0;
     int callbackRequests = 0;
+    int processRequests = 0;
     clap_id openGesture = CLAP_INVALID_ID;
     uint32_t lastOutTime = 0;
     int bareParamValues = 0;
@@ -119,7 +121,11 @@ const void* CLAP_ABI hostGetExtension (const clap_host_t* h, const char* id)
     return nullptr;
 }
 void CLAP_ABI hostRequestRestart (const clap_host_t* h) { checkHostPtr (h, "host.request_restart"); }
-void CLAP_ABI hostRequestProcess (const clap_host_t* h) { checkHostPtr (h, "host.request_process"); }
+void CLAP_ABI hostRequestProcess (const clap_host_t* h)
+{
+    checkHostPtr (h, "host.request_process");
+    ++static_cast<StrictHostCtx*> (h->host_data)->processRequests;
+}
 void CLAP_ABI hostRequestCallback (const clap_host_t* h)
 {
     checkHostPtr (h, "host.request_callback");
@@ -158,6 +164,53 @@ bool CLAP_ABI strictOutPush (const clap_output_events_t* list, const clap_event_
     }
     return true;
 }
+
+// A host's output queue that can be full (`refuse`): the parameter values it took, with their frames, and how many
+// events it refused.
+struct Queue
+{
+    bool refuse = false;
+    int refused = 0;
+    std::vector<std::pair<clap_id, double>> values;
+    std::vector<uint32_t> times;
+};
+bool CLAP_ABI queuePush (const clap_output_events_t* list, const clap_event_header_t* h)
+{
+    auto* q = static_cast<Queue*> (list->ctx);
+    if (q->refuse)
+    {
+        ++q->refused;
+        return false;
+    }
+    if (h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_PARAM_VALUE)
+    {
+        const auto* v = reinterpret_cast<const clap_event_param_value_t*> (h);
+        q->values.push_back ({ v->param_id, v->value });
+        q->times.push_back (h->time);
+    }
+    return true;
+}
+
+// Parameter values from the host, all at frame 0.
+struct ParamEvents
+{
+    std::vector<clap_event_param_value_t> events;
+    void add (clap_id id, double value)
+    {
+        clap_event_param_value_t e {};
+        e.header = { sizeof (e), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
+        e.param_id = id;
+        e.note_id = e.port_index = e.channel = e.key = -1;
+        e.value = value;
+        events.push_back (e);
+    }
+    static uint32_t CLAP_ABI size (const clap_input_events_t* l) { return uint32_t (static_cast<const ParamEvents*> (l->ctx)->events.size()); }
+    static const clap_event_header_t* CLAP_ABI get (const clap_input_events_t* l, uint32_t i)
+    {
+        return &static_cast<const ParamEvents*> (l->ctx)->events[i].header;
+    }
+    clap_input_events_t list() { return { this, size, get }; }
+};
 
 struct MemStream
 {
@@ -219,6 +272,168 @@ std::string resolveBinaryPath (const std::string& clapPath, std::string& baseOut
 #else
     return clapPath;
 #endif
+}
+
+// 0.1.5: Machine's own reports (a new machine's Data A-J reset after automation, and a Data value told back after
+// one) survive a host whose queue is full: kept, told once later with their current values, with a request to be run
+// again (a block while active, a flush while not). A flush with no queue at all keeps them too, and asks for no flush
+// from inside it (a host that answered with another such flush would loop).
+bool testRefusedReports (const clap_plugin_factory_t* factory, const char* id)
+{
+    bool ok = true;
+    auto check = [&] (bool c, const char* what) {
+        if (!c)
+        {
+            std::fprintf (stderr, "FAIL: refused reports: %s\n", what);
+            ok = false;
+        }
+    };
+    StrictHostCtx ctx {};
+    clap_host_t host { CLAP_VERSION, &ctx, "hdslave-strict-host", "hdslave", "", "1.0.0",
+                       hostGetExtension, hostRequestRestart, hostRequestProcess, hostRequestCallback };
+    ctx.expectedHost = &host;
+    const clap_id machine = 0, dataB = 2, data[10] = { 1, 2, 3, 4, 5, 6, 7, 8, 33, 34 }; // Data A-H, I, J
+    for (bool active : { true, false })
+    {
+        const clap_plugin_t* plug = factory->create_plugin (factory, &host, id);
+        if (!plug || !plug->init (plug)) return false;
+        const auto* params = static_cast<const clap_plugin_params_t*> (plug->get_extension (plug, CLAP_EXT_PARAMS));
+        check (params && plug->activate (plug, 48000.0, 32, 512) && plug->start_processing (plug), "activate");
+        if (!params) return false;
+        Queue q;
+        clap_output_events_t out { &q, queuePush };
+        ParamEvents change, none;
+        change.add (machine, 9); // FM TONE to TERRAIN: Data A-J reset
+        change.add (dataB, 0.9); // set after the reset: told back
+        clap_input_events_t changeList = change.list(), noneList = none.list();
+        float l[256] {}, r[256] {};
+        float* outs[2] = { l, r };
+        clap_audio_buffer_t buffer { nullptr, nullptr, 2, 0, 0 };
+        buffer.data32 = outs;
+        auto block = [&] (const clap_input_events_t* in) {
+            clap_process_t proc {};
+            proc.frames_count = 256;
+            proc.audio_outputs = &buffer;
+            proc.audio_outputs_count = 1;
+            proc.in_events = in;
+            proc.out_events = &out;
+            plug->process (plug, &proc);
+        };
+        const int wakes = ctx.processRequests, flushes = ctx.flushRequests;
+        if (active)
+        {
+            q.refuse = true;
+            block (&changeList);
+            check (q.values.empty() && q.refused > 0, "a full queue takes nothing");
+            check (ctx.processRequests > wakes, "a refused block asks to be run again");
+            q.refuse = false;
+            block (&noneList);
+            block (&noneList);
+        }
+        else
+        {
+            plug->stop_processing (plug);
+            plug->deactivate (plug);
+            params->flush (plug, &changeList, nullptr);
+            params->flush (plug, &noneList, nullptr);
+            check (ctx.flushRequests == flushes, "a flush with no queue asks for no flush");
+            q.refuse = true;
+            params->flush (plug, &noneList, &out);
+            check (q.refused > 0 && ctx.flushRequests > flushes, "a refused inactive flush asks for another");
+            q.refuse = false;
+            params->flush (plug, &noneList, &out);
+            params->flush (plug, &noneList, &out);
+            check (plug->activate (plug, 48000.0, 32, 512) && plug->start_processing (plug), "activate again");
+        }
+        // Each of the ten told exactly once, as it is now, after the call's own events: a block's last frame, a flush's 0.
+        check (q.values.size() == 10, "the ten Data told once each");
+        for (clap_id d : data)
+        {
+            double now = -1.0;
+            params->get_value (plug, d, &now);
+            int seen = 0;
+            for (size_t i = 0; i < q.values.size(); ++i)
+                if (q.values[i].first == d)
+                {
+                    ++seen;
+                    check (q.values[i].second == now && q.times[i] == (active ? 255u : 0u), "told with its current value");
+                }
+            check (seen == 1, "each Data told exactly once");
+        }
+        double b = 0.0;
+        params->get_value (plug, dataB, &b);
+        check (std::fabs (b - 0.9) < 1e-6, "Data B keeps the host's later value");
+        plug->stop_processing (plug);
+        plug->deactivate (plug);
+        plug->destroy (plug);
+    }
+
+    // The host's own value outlasts a retried report: after a refused change to TERRAIN, the host sets Data B at frame 0
+    // of the next block (or in the next flush), with room for everything. The last Data B it hears is its own 0.9, as
+    // Machine holds it; the other Data arrive at TERRAIN's defaults, read from an instance switched to it.
+    double terrain[10] {};
+    for (int pass = 0; pass < 3; ++pass) // the reference, then a block, then a flush
+    {
+        const bool reference = pass == 0, active = pass == 1;
+        const clap_plugin_t* plug = factory->create_plugin (factory, &host, id);
+        if (!plug || !plug->init (plug)) return false;
+        const auto* params = static_cast<const clap_plugin_params_t*> (plug->get_extension (plug, CLAP_EXT_PARAMS));
+        check (params && plug->activate (plug, 48000.0, 32, 512) && plug->start_processing (plug), "activate");
+        if (!params) return false;
+        Queue q;
+        clap_output_events_t out { &q, queuePush };
+        ParamEvents change, own;
+        change.add (machine, 9);
+        own.add (dataB, 0.9);
+        clap_input_events_t changeList = change.list(), ownList = own.list();
+        float l[256] {}, r[256] {};
+        float* outs[2] = { l, r };
+        clap_audio_buffer_t buffer { nullptr, nullptr, 2, 0, 0 };
+        buffer.data32 = outs;
+        auto block = [&] (const clap_input_events_t* in) {
+            clap_process_t proc {};
+            proc.frames_count = 256;
+            proc.audio_outputs = &buffer;
+            proc.audio_outputs_count = 1;
+            proc.in_events = in;
+            proc.out_events = &out;
+            plug->process (plug, &proc);
+        };
+        if (reference)
+        {
+            block (&changeList);
+            for (int k = 0; k < 10; ++k) params->get_value (plug, data[k], &terrain[k]);
+        }
+        else
+        {
+            if (!active)
+            {
+                plug->stop_processing (plug);
+                plug->deactivate (plug);
+            }
+            q.refuse = true;
+            if (active) block (&changeList);
+            else params->flush (plug, &changeList, &out);
+            check (q.values.empty() && q.refused > 0, "a full queue takes nothing");
+            q.refuse = false;
+            if (active) block (&ownList);
+            else params->flush (plug, &ownList, &out);
+            for (int k = 0; k < 10; ++k)
+            {
+                double now = -1.0, heard = -2.0;
+                params->get_value (plug, data[k], &now);
+                for (const auto& [i, v] : q.values)
+                    if (i == data[k]) heard = v;
+                check (heard == now, active ? "a block: the host last hears what Machine holds" : "a flush: the host last hears what Machine holds");
+                check (data[k] == dataB ? std::fabs (now - 0.9) < 1e-6 : now == terrain[k], "the host's Data B, and the other Data at their defaults");
+            }
+            if (!active) check (plug->activate (plug, 48000.0, 32, 512) && plug->start_processing (plug), "activate again");
+        }
+        plug->stop_processing (plug);
+        plug->deactivate (plug);
+        plug->destroy (plug);
+    }
+    return ok;
 }
 
 bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
@@ -442,6 +657,7 @@ bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
     plug->stop_processing (plug);
     plug->deactivate (plug);
     plug->destroy (plug);
+    const bool reportsOk = std::strcmp (desc->id, "com.hdslave.machine") != 0 || testRefusedReports (factory, desc->id);
     entry->deinit();
 
 #ifdef _WIN32
@@ -449,7 +665,7 @@ bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
 #else
     dlclose (lib);
 #endif
-    return true;
+    return reportsOk;
 }
 } // namespace
 
