@@ -30,7 +30,32 @@ inline float sine (uint32_t phase)
     return a + (sineTable.v[i + 1] - a) * f;
 }
 // A phase offset from turns (any size: wraps).
-inline uint32_t turns (float t) { return (uint32_t) (int64_t) (t * cycle); }
+inline uint32_t turns (float t)
+{
+#if MACHINE_SP16
+    // ARMv7 calls a runtime helper for float -> int64. The 24-bit significand of binary32
+    // needs a shift of exponent - 127 - 23 + 32 to give the low word of trunc(t * 2^32).
+    uint32_t bits;
+    std::memcpy (&bits, &t, sizeof (bits));
+    const uint32_t exponent = (bits >> 23) & 255u;
+    if (exponent < 95 || exponent >= 150) return 0; // below one phase step, or whole turns
+    const uint32_t mantissa = (bits & 0x7fffffu) | 0x800000u;
+    const uint32_t phase = exponent < 118 ? mantissa >> (118 - exponent) : mantissa << (exponent - 118);
+    return bits >> 31 ? 0u - phase : phase;
+#else
+    return (uint32_t) (int64_t) (t * cycle);
+#endif
+}
+// FM feedback and harmonic shaping never reach half a turn. A signed VFP
+// conversion suffices there, including for negative phase offsets.
+inline uint32_t smallTurns (float t)
+{
+#if MACHINE_SP16
+    return (uint32_t) (int32_t) (t * cycle);
+#else
+    return turns (t);
+#endif
+}
 // The phase step of `hz` at `rate`, kept under half a turn.
 inline uint32_t step (float hz, float invRate)
 {

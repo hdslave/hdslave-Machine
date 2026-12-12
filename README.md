@@ -39,7 +39,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.1-sp16.4** uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.1-sp16.5** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
@@ -56,7 +56,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.1-sp16.4-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.1-sp16.5-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The ZIP installs it as `Plugins/Machine.clap`. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -71,7 +71,7 @@ c++ -std=c++17 -O2 tools/sp16-art.cpp $(pkg-config --cflags --libs libpng) -o bu
 build/sp16-art > build/sp16_art.h && mv build/sp16_art.h src/sp16_art.h
 ```
 
-With 64 frames at 44.1 kHz under Cortex-A9 QEMU, holding eight busy FM voices averaged 282,524 ARM instructions per audio callback with the panel closed and 283,334 with it open. Repeatedly replacing the chord with the panel open peaked at 695,141 instructions in the test passage. These counts measure relative work. Hardware timing remains unverified.
+In [65 Cortex-A9 QEMU workloads](docs/sp16-performance.md), this build used 39.1% fewer guest instructions than SP-16 0.2.1-sp16.4. Modeled L1 data misses fell 15.2% and instruction misses fell 92.9% overall. At 44.1 kHz with 64 frames per callback, eight busy FM voices averaged 149,960 instructions with the panel closed and 150,768 with it open. Repeated chord replacements with the panel open peaked at 357,623, down from 695,134. The report includes the cases where cache misses rose and instructions for comparing two builds.
 
 The ARM audio reference in `tests/fingerprint-sp16.txt` uses the 101 existing scenarios with the engine at `1e5cfb1`, the ARMv7 flush-to-zero guard and no screen (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`). The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
 

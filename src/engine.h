@@ -52,7 +52,30 @@ struct Patch
     float level = 1.0f, panL = 1.0f, panR = 1.0f;
 };
 
-struct Voice
+struct Breakpoints
+{
+    // GENDY: its breakpoints (level, time weight), the segment being drawn.
+    float pointAmp[16] {}, pointDur[16] {};
+    int segment = 0;
+    uint32_t cycles = 0;
+    float segPos = 0.0f, segLen = 1.0f;
+};
+
+struct ModalShape
+{
+    float ratio[12] {}, decay[12] {}, gain[12] {};
+};
+
+struct Resonators
+{
+    // MODAL: each mode's two last outputs and its coefficients.
+    float my1[12] {}, my2[12] {}, mb1[12] {}, mb2[12] {}, mg[12] {};
+    float modalFor[8] {}; // pitch and knob values used for the cached coefficients
+    ModalShape shape;
+    float modalHz = 0.0f;
+};
+
+struct VoiceState
 {
     bool on = false;
     uint8_t kind = fmTone;
@@ -70,8 +93,10 @@ struct Voice
     float meter = 0.0f;
     bool fresh = true;        // started since the last sub-block began: its filter is set at once
     bool prime = false;       // its filter back from bypass: started from the signal, not stale values
-    bool owns = false;        // choked: it plays out its fade from its own copy of its sound (`own`), never from
-    Patch own;                // what its sound became since (a new machine's Data read as its own would blow up)
+    bool owns = false; // Choked voices keep their old patch until the fade ends.
+#if !MACHINE_SP16
+    Patch own;
+#endif
     float gainFrom = 0.0f, gainTo = 0.0f, panLFrom = 1.0f, panLTo = 1.0f, panRFrom = 1.0f, panRTo = 1.0f; // per sub-block, ramped
     bool filterBypass = true; // the filter this sub-block: set at the sub-block's start, the same whatever the blocks
     bool bypassFade = false;  // the sub-block the filter goes into or out of bypass: across it, not a jump
@@ -92,15 +117,10 @@ struct Voice
     float e[4] {};       // envelopes
     float st[8] {};      // the newer machines' odd states (filters, counters, held values)
     float dcX = 0.0f, dcY = 0.0f; // a DC blocker's (VOX, PHASE, TERRAIN, GENDY, PULSAR)
-    // GENDY: its breakpoints (level, time weight), the segment being drawn.
-    float pointAmp[16] {}, pointDur[16] {};
-    int segment = 0;
-    uint32_t cycles = 0;
-    float segPos = 0.0f, segLen = 1.0f;
-    // MODAL: each mode's two last outputs and its coefficients.
-    float my1[12] {}, my2[12] {}, mb1[12] {}, mb2[12] {}, mg[12] {};
-    float modalFor[8] {}; // pitch and knob values used for the cached coefficients
-    float modalRatio[12] {}, modalR[12] {}, modalG[12] {}, modalHz = 0.0f; // the parts that do not move with the pitch
+#if !MACHINE_SP16
+    Breakpoints points;
+    Resonators modes;
+#endif
     // PLUCK: where it writes in its line; PULSAR: the pulse count.
     uint32_t write = 0;
     uint32_t pulses = 0;
@@ -113,6 +133,13 @@ struct Voice
     int burst = 0;
     dsp::Noise noise;
     dsp::Svf aux;
+};
+
+struct Voice : VoiceState
+{
+#if MACHINE_SP16
+    Patch own;
+#endif
     // The machine's slow coefficients (its renderer's exp/pow/tan results), worked out for cacheKey's exact inputs
     // and kept while they hold (Engine::coefStale), so a block cut at every event does not work them out again for
     // each fragment. 255: nothing worked out yet.
@@ -161,6 +188,11 @@ public:
         while ((float) lineLength < rate / 11.5f) lineLength *= 2;
         lineStore.assign ((size_t) lineLength * voiceCount, 0.0f);
         sharedDirty = true;
+#if MACHINE_SP16
+        lfoFor = -1.0f;
+        organClick = 0.0f;
+        shapeValid = false;
+#endif
         reset();
     }
 
@@ -195,7 +227,15 @@ public:
         v[id] = value;
         if (id == ParamId::machine && (int) before != (int) value)
             allNotesOff();
+#if MACHINE_SP16
+        // These two controls move frequently. Update their bases on the next
+        // control tick without recalculating unrelated envelope coefficients.
+        if (id == ParamId::filterFreq) cutoffDirty = true;
+        else if (id == ParamId::volume) volumeDirty = true;
+        else if (id >= ParamId::fmAAttack && id < ParamId::volume) sharedDirty = true;
+#else
         if (id >= ParamId::fmAAttack && id <= ParamId::volume) sharedDirty = true;
+#endif
         uint32_t slot = 0, field = 0;
         if (kitField (id, slot, field) && field == ParamId::kitMachine && (int) before != (int) value)
             for (auto& voice : voices)
@@ -390,8 +430,22 @@ public:
     void bend (float semitones) { bendSemis = semitones; }
     void modWheel (float amount) { wheel = amount < 0.0f ? 0.0f : amount > 1.0f ? 1.0f : amount; }
 
-    // A new host block begins (the CLAP side calls this once a process call, 0-frame calls included):
-    // same-frame hits are this block's alone.
+#if MACHINE_SP16 && defined(__arm__) && defined(__VFP_FP__)
+    // The host may change rounding between callbacks. Invalidate just the
+    // calculations that the original ARM renderer repeated on each tick.
+    void setRounding (uint32_t mode)
+    {
+        if (rounding == mode) return;
+        rounding = mode;
+        tuning.detune = tuning.mix = lfoFor = -1.0f;
+        pitchFor = 100.0f; // outside pitch bend + LFO range
+        filterTuning.rate = 0.0f;
+        std::fill_n (organLevels, 9, 0.0f);
+        organClick = 0.0f;
+        shapeValid = false;
+    }
+#endif
+    // Same-frame hits belong to this process call alone, including zero-frame calls.
     void beginBlock() { ++blockNow; }
 
     void render (float* left, float* right, uint32_t frames)
@@ -437,6 +491,17 @@ private:
     float modalNoiseCoef = 0.0f, modalNoiseRate = 1.0f, pluckTensionCoef = 0.0f, modalStrikeRef = 1.0f;
     float v[ParamId::end] {};
     Voice voices[voiceCount];
+#if MACHINE_SP16
+    // Keep the two large model-specific banks out of the hot voice array.
+    // Starting any other sound leaves both banks untouched, even during steals.
+    Breakpoints points[voiceCount];
+    Resonators modes[voiceCount];
+    Breakpoints& breakpoints (Voice& voice) { return points[&voice - voices]; }
+    Resonators& resonators (Voice& voice) { return modes[&voice - voices]; }
+#else
+    static Breakpoints& breakpoints (Voice& voice) { return voice.points; }
+    static Resonators& resonators (Voice& voice) { return voice.modes; }
+#endif
     uint64_t started = 0;
     uint64_t blockNow = 0; // the host block being played (beginBlock counts them)
     uint32_t lfoPhase = 0, subLeft = 0;
@@ -475,12 +540,40 @@ private:
     bool ampInf = true;
     float driveGain = 1.0f, driveMakeup = 1.0f;
     bool driving = false;
+#if MACHINE_SP16
+    // Shared across voices, including stolen ones. Key by the actual patch values:
+    // a fading voice can still have its own patch after a machine change.
+    struct FmTuning
+    {
+        float detune = -1.0f, mix = -1.0f;
+        float a = 1.0f, b1 = 1.0f, b2 = 1.0f, gx = 1.0f, gy = 0.0f;
+    } tuning;
+    // Adjacent notes in a chord often have the same filter envelope. Only
+    // the coefficients are shared. Integrators and bypass fades stay per voice.
+    struct FilterTuning
+    {
+        float octaves = 0.0f, resonance = -1.0f, rate = 0.0f, hz = 0.0f;
+        dsp::Svf coefficients;
+        bool ready = false;
+    } filterTuning;
+    bool volumeDirty = false, cutoffDirty = false;
+    float pitchFor = 0.0f; // pitchRatio starts at exp2(0)
+    uint32_t rounding = 0, sharedRounding = 0;
+    // Consecutive MODAL strikes can use the same twelve pitch-independent
+    // ratios, losses and gains. A later edit must not alter a fading bank.
+    ModalShape lastShape;
+    float shapeKey[7] {};
+    bool shapeValid = false;
+    float organLevels[9] {};
+    float organClick = 0.0f;
+    float lfoFor = -1.0f;
+    uint32_t lfoInc = 0;
+#endif
     float fmAtk[2] {}, fmDec[2] {}, fmEnd[2] {}, fmLev[2] {};
     // The shared section's coefficients worked out again only when one of its parameters (or the rate) changed.
     bool sharedDirty = true;
     float cutoffBase = 0.0f, volumeBase = 1.0f;
-    // Each voice's note id from the host (-1: none given), set as it starts. Kept here rather than in Voice, whose
-    // layout (and the render loop's code over it) stays as it was.
+    // Each voice's note id from the host (-1: none given), set as it starts.
     NoteAddress noteIds[voiceCount] {};
     // Each voice let go before it had played a sample (letGo): it releases where the 32-frame step it started in ends.
     bool releaseDue[voiceCount] {};
@@ -605,7 +698,14 @@ private:
     void start (Voice& voice, uint8_t kind, int8_t slot, int key, float vel, NoteAddress noteId)
     {
         const uint32_t seed = voice.noise.s ^ (uint32_t) (started * 2654435761u) ^ (uint32_t) key;
+#if MACHINE_SP16
+        // A new voice reads no saved patch before chokeVoice copies one.
+        // Each renderer fills its coefficient cache on a miss (PLUCK on fresh).
+        static_cast<VoiceState&> (voice) = VoiceState {};
+        voice.cacheKind = 255;
+#else
         voice = Voice {};
+#endif
         voice.on = true;
         voice.kind = kind;
         voice.slot = slot;
@@ -632,13 +732,18 @@ private:
         Patch& patch = slot >= 0 ? slots[slot] : main;
         fillPatch (patch, kind, slot, dataDestNow, dataOffsetNow);
         if (slot >= 0) fillSlotMix ((uint32_t) slot);
+#if MACHINE_SP16
+        if (kind == modal) resonators (voice) = Resonators {};
+        if (kind == gendy) breakpoints (voice) = Breakpoints {};
+#endif
         if (kind == gendy) // a sine over its POINTS to start from, so the first cycles are a tone with no offset
         {
+            auto& path = breakpoints (voice);
             const int points = std::min (16, std::max (3, (int) patch.v[0]));
             for (int i = 0; i < 16; ++i)
             {
-                voice.pointAmp[i] = i < points ? 0.7f * dsp::sine ((uint32_t) ((float) i * (dsp::cycle / (float) points))) : 0.0f;
-                voice.pointDur[i] = 1.0f;
+                path.pointAmp[i] = i < points ? 0.7f * dsp::sine ((uint32_t) ((float) i * (dsp::cycle / (float) points))) : 0.0f;
+                path.pointDur[i] = 1.0f;
             }
         }
         if (kind == terrain || kind == phase) // they start mid-wave: a millisecond's fade in, not a click
@@ -696,7 +801,16 @@ private:
         using namespace ParamId;
         // The LFO, free-running.
         const uint32_t before = lfoPhase;
+#if MACHINE_SP16
+        if (lfoFor != v[lfoSpeed])
+        {
+            lfoFor = v[lfoSpeed];
+            lfoInc = dsp::step (lfoHz (lfoFor), invRate);
+        }
+        lfoPhase += lfoInc * frames;
+#else
         lfoPhase += dsp::step (lfoHz (v[lfoSpeed]), invRate) * frames;
+#endif
         if (lfoPhase < before) lfoHeld = lfoNoise.next(); // a new step each turn
         lfoNow = lfoValue();
         float depth = v[lfoDepth];
@@ -704,7 +818,16 @@ private:
         depth = std::min (1.0f, std::max (-1.0f, depth));
         const float l = depth * lfoNow;
         const uint32_t dest = (uint32_t) v[lfoDest];
-        pitchRatio = std::exp2 ((bendSemis + (dest == 0 ? 12.0f * l : 0.0f)) / 12.0f);
+        const float pitch = (bendSemis + (dest == 0 ? 12.0f * l : 0.0f)) / 12.0f;
+#if MACHINE_SP16
+        if (pitchFor != pitch)
+        {
+            pitchFor = pitch;
+            pitchRatio = std::exp2 (pitch);
+        }
+#else
+        pitchRatio = std::exp2 (pitch);
+#endif
         lfoAmp = dest == 2 ? 1.0f - std::fabs (depth) * 0.5f * (1.0f - (depth < 0.0f ? -lfoNow : lfoNow)) : 1.0f;
         const uint32_t dataDest = dest >= 3 ? dest - 3 : 99;
         const float dataOffset = 0.5f * l;
@@ -728,9 +851,26 @@ private:
             fillPatch (main, kind, -1, dataDest, dataOffset);
 
         // The shared section: its coefficients when its parameters moved, the LFO's part each sub-block.
+#if MACHINE_SP16
+        // The original full rebuild on a mix edit also picked up the host's
+        // rounding mode. Only skip that work if it would still round identically.
+        if (volumeDirty || cutoffDirty)
+        {
+            if (rounding != sharedRounding) sharedDirty = true;
+            if (! sharedDirty)
+            {
+                if (cutoffDirty) cutoffBase = std::log2 (filterHz (v[filterFreq]));
+                if (volumeDirty) volumeBase = volumeGain (v[volume]);
+            }
+            cutoffDirty = volumeDirty = false;
+        }
+#endif
         if (sharedDirty)
         {
             sharedDirty = false;
+#if MACHINE_SP16
+            sharedRounding = rounding;
+#endif
             cutoffBase = std::log2 (filterHz (v[filterFreq]));
             reso = v[filterReso];
             envOct = v[filterEnv] * filterEnvOctaves;
@@ -809,11 +949,40 @@ private:
             // A voice's first sub-block takes the envelope where its first sample does (ATTACK 0: open at once), so a
             // hit sounds the same wherever it lands on the grid.
             const float env = voice.fresh ? std::min (1.0f, voice.filterEnv + filterAttackStep) : voice.filterEnv;
+#if MACHINE_SP16
+            const float octaves = cutoffOct + envOct * env;
+            auto& cached = filterTuning;
+            if (cached.octaves != octaves || cached.resonance != reso || cached.rate != rate)
+            {
+                cached.octaves = octaves;
+                cached.resonance = reso;
+                cached.rate = rate;
+                cached.hz = std::exp2 (octaves);
+                cached.ready = false;
+            }
+            const float cutoff = cached.hz;
+#else
             const float cutoff = std::exp2 (cutoffOct + envOct * env);
+#endif
             const bool wasBypassed = voice.filterBypass && ! voice.fresh, wasFiltered = ! voice.filterBypass && ! voice.fresh;
             // Fully open (at the top of hearing, whatever the rate) and flat: no filter at all.
             voice.filterBypass = filterKind == 0 && cutoff >= std::min (0.42f * rate, 19500.0f) && reso < 0.01f;
+#if MACHINE_SP16
+            if (! voice.filterBypass)
+            {
+                if (! cached.ready)
+                {
+                    cached.coefficients.set (cutoff, reso, rate);
+                    cached.ready = true;
+                }
+                voice.filter.k = cached.coefficients.k;
+                voice.filter.a1 = cached.coefficients.a1;
+                voice.filter.a2 = cached.coefficients.a2;
+                voice.filter.a3 = cached.coefficients.a3;
+            }
+#else
             if (! voice.filterBypass) voice.filter.set (cutoff, reso, rate);
+#endif
             if (wasBypassed && ! voice.filterBypass) voice.prime = true;
             voice.bypassFade = (wasFiltered && voice.filterBypass) || (wasBypassed && ! voice.filterBypass);
             voice.tail = 0.0f;
@@ -968,7 +1137,7 @@ private:
     float op (uint32_t phase, float shape) const
     {
         const float s = dsp::sine (phase);
-        return shape > 0.0f ? dsp::sine (phase + dsp::turns (shape * 0.2f * s)) : s;
+        return shape > 0.0f ? dsp::sine (phase + dsp::smallTurns (shape * 0.2f * s)) : s;
     }
 
     // FM TONE: four sine operators in the algorithm ALGO, the modulators' levels from FM ENV A and B.
@@ -977,6 +1146,30 @@ private:
         const Algorithm& alg = algorithms[std::min (7, std::max (0, (int) p.v[0] - 1))];
         if (slow) // the operators' steps and MIX's gains: they change with the sub-block, not the sample
         {
+#if MACHINE_SP16
+            if (tuning.detune != p.v[5])
+            {
+                tuning.detune = p.v[5];
+                const float detune = p.v[5] * 25.0f / 1200.0f;
+                tuning.a = std::exp2 (detune);
+                tuning.b1 = std::exp2 (-detune);
+                tuning.b2 = std::exp2 (-0.5f * detune);
+            }
+            if (std::memcmp (&tuning.mix, &p.knob[7], sizeof (float)) != 0)
+            {
+                tuning.mix = p.knob[7];
+                const float mixAngle = p.knob[7] * 0.5f * dsp::pi;
+                tuning.gx = std::cos (mixAngle);
+                tuning.gy = std::sin (mixAngle);
+            }
+            const float hz = voice.noteHz * pitchRatio;
+            voice.fmInc[0] = dsp::step (hz * p.v[1], invRate);
+            voice.fmInc[1] = dsp::step (hz * p.v[2] * tuning.a, invRate);
+            voice.fmInc[2] = dsp::step (hz * p.v[3] * tuning.b1, invRate);
+            voice.fmInc[3] = dsp::step (hz * p.v[3] * tuning.b2, invRate);
+            voice.fmGx = tuning.gx;
+            voice.fmGy = tuning.gy;
+#else
             const float detune = p.v[5] * 25.0f / 1200.0f; // DETUNE: up to 25 cents, A up and B down
             const float hz = voice.noteHz * pitchRatio;
             voice.fmInc[0] = dsp::step (hz * p.v[1], invRate);
@@ -986,6 +1179,7 @@ private:
             const float mixAngle = p.knob[7] * 0.5f * dsp::pi;
             voice.fmGx = std::cos (mixAngle);
             voice.fmGy = std::sin (mixAngle);
+#endif
         }
         const uint32_t* inc = voice.fmInc;
         const float harm = p.v[4];
@@ -1021,7 +1215,7 @@ private:
                     env[k] = end[k] + (env[k] - end[k]) * dec[k];
             }
             const float iA = env[0] * lev[0] * velIndex, iB = env[1] * lev[1] * velIndex;
-            const float o3 = op (ph[3] + dsp::turns (feedback * 0.5f * (y1 + y2)), modShape);
+            const float o3 = op (ph[3] + dsp::smallTurns (feedback * 0.5f * (y1 + y2)), modShape);
             const float o2 = op (ph[2] + dsp::turns (m2b2 * o3 * iB), modShape);
             const float o1 = op (ph[1] + dsp::turns ((m1b1 * o2 + m1b2 * o3) * iB), modShape);
             const float o0 = op (ph[0] + dsp::turns (m0a * o1 * iA + (m0b1 * o2 + m0b2 * o3) * iB), carrierShape);
@@ -1385,9 +1579,21 @@ private:
             for (int k = 0; k < 8; ++k)
             {
                 const float bar = std::min (8.0f, std::max (0.0f, p.v[k]));
+#if MACHINE_SP16
+                // All eight drawbars have the same nine discrete positions.
+                float& gain = organLevels[(unsigned) bar];
+                if (bar > 0.0f && gain == 0.0f) gain = 0.15f * std::pow (10.0f, (bar - 8.0f) * 0.15f);
+                voice.cacheF[k] = base * (float) multiple[k] > 0.45f * rate ? 0.0f : gain;
+#else
                 voice.cacheF[k] = bar <= 0.0f || base * (float) multiple[k] > 0.45f * rate ? 0.0f : 0.15f * std::pow (10.0f, (bar - 8.0f) * 0.15f);
+#endif
             }
+#if MACHINE_SP16
+            if (organClick == 0.0f) organClick = std::exp (-1.0f / (0.0015f * rate));
+            voice.cacheF[8] = organClick;
+#else
             voice.cacheF[8] = std::exp (-1.0f / (0.0015f * rate));
+#endif
         }
         const uint32_t inc = voice.cacheI[0];
         const float* level = voice.cacheF;
@@ -1424,6 +1630,7 @@ private:
     }
     void renderGendy (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
+        auto& path = breakpoints (voice);
         const int points = std::min (16, std::max (3, (int) p.v[0]));
         const float ampWalk = p.knob[1] * 0.3f, timeWalk = p.knob[2] * 0.5f, wild = p.knob[3], lock = p.knob[4];
         const float smooth = p.knob[5], bound = 0.2f + 0.8f * p.knob[6];
@@ -1434,49 +1641,49 @@ private:
         if ((int) voice.st[1] != points)
         {
             float total = 0.0f;
-            for (int j = 0; j < points; ++j) total += voice.pointDur[j];
+            for (int j = 0; j < points; ++j) total += path.pointDur[j];
             voice.st[0] = total, voice.st[1] = (float) points;
         }
         auto segmentLength = [&] (int at) {
             const float total = voice.st[0];
-            const float locked = period * voice.pointDur[at] / total;
-            const float loose = period / (float) points * voice.pointDur[at] * 1.6f;
+            const float locked = period * path.pointDur[at] / total;
+            const float loose = period / (float) points * path.pointDur[at] * 1.6f;
             return std::max (1.0f, loose + (locked - loose) * lock);
         };
-        if (voice.segment >= points) voice.segment = 0;
-        if (voice.segLen <= 1.0f && voice.segPos == 0.0f) voice.segLen = segmentLength (voice.segment);
-        float segStep = 1.0f / voice.segLen;
+        if (path.segment >= points) path.segment = 0;
+        if (path.segLen <= 1.0f && path.segPos == 0.0f) path.segLen = segmentLength (path.segment);
+        float segStep = 1.0f / path.segLen;
         for (uint32_t i = 0; i < n; ++i)
         {
-            if (voice.segPos >= 1.0f)
+            if (path.segPos >= 1.0f)
             {
-            while (voice.segPos >= 1.0f)
+            while (path.segPos >= 1.0f)
             {
-                voice.segPos -= 1.0f;
-                voice.segment = (voice.segment + 1) % points;
-                if (voice.segment == 0 && ++voice.cycles % (uint32_t) every == 0)
+                path.segPos -= 1.0f;
+                path.segment = (path.segment + 1) % points;
+                if (path.segment == 0 && ++path.cycles % (uint32_t) every == 0)
                     for (int j = 0; j < points; ++j)
                     {
-                        voice.pointAmp[j] = bounce (voice.pointAmp[j] + ampWalk * walk (voice.noise, wild), -bound, bound);
-                        voice.pointDur[j] = bounce (voice.pointDur[j] + timeWalk * walk (voice.noise, wild), 0.1f, 1.0f);
+                        path.pointAmp[j] = bounce (path.pointAmp[j] + ampWalk * walk (voice.noise, wild), -bound, bound);
+                        path.pointDur[j] = bounce (path.pointDur[j] + timeWalk * walk (voice.noise, wild), 0.1f, 1.0f);
                     }
-                if (voice.segment == 0 && voice.cycles % (uint32_t) every == 0) voice.st[1] = 0.0f; // walked: the total again
+                if (path.segment == 0 && path.cycles % (uint32_t) every == 0) voice.st[1] = 0.0f; // walked: the total again
                 if ((int) voice.st[1] != points)
                 {
                     float total = 0.0f;
-                    for (int j = 0; j < points; ++j) total += voice.pointDur[j];
+                    for (int j = 0; j < points; ++j) total += path.pointDur[j];
                     voice.st[0] = total, voice.st[1] = (float) points;
                 }
-                voice.segLen = segmentLength (voice.segment);
+                path.segLen = segmentLength (path.segment);
             }
-            segStep = 1.0f / voice.segLen;
+            segStep = 1.0f / path.segLen;
             }
-            const float a = voice.pointAmp[voice.segment], b = voice.pointAmp[(voice.segment + 1) % points];
-            const float t = voice.segPos;
+            const float a = path.pointAmp[path.segment], b = path.pointAmp[(path.segment + 1) % points];
+            const float t = path.segPos;
             const float curved = 0.5f - 0.5f * dsp::sine (dsp::turns (0.5f * t) + quarter);
             const float y = a + (b - a) * (t + (curved - t) * smooth);
             out[i] = 0.75f * dcBlock (voice, y);
-            voice.segPos += segStep;
+            path.segPos += segStep;
         }
     }
 
@@ -1598,6 +1805,7 @@ private:
     // ones sooner, POSITION is where it is struck, SCATTER pulls the modes off their ratios.
     bool renderModal (Voice& voice, const Patch& p, float* __restrict out, uint32_t n, bool slow)
     {
+        auto& bank = resonators (voice);
         static constexpr float ratios[4][12] = {
             { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 },
             { 1, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f, 24.81f, 31.87f, 39.81f, 48.63f, 58.33f, 68.92f },
@@ -1608,25 +1816,37 @@ private:
         if (slow)
             voice.st[6] = 0.0f; // the loudest this sub-block: quiet through a whole one, it has ended
         const float key[] = { voice.noteHz * pitchRatio, p.knob[0], p.knob[1], p.knob[2], p.knob[3], p.knob[4], p.knob[5], p.knob[7] };
-        const bool restMoved = voice.fresh || std::memcmp (key + 1, voice.modalFor + 1, sizeof (key) - sizeof (float)) != 0;
-        if (slow && (restMoved || key[0] != voice.modalFor[0] || voice.modalHz != p.v[0]))
+        const bool restMoved = voice.fresh || std::memcmp (key + 1, bank.modalFor + 1, sizeof (key) - sizeof (float)) != 0;
+        if (slow && (restMoved || key[0] != bank.modalFor[0] || bank.modalHz != p.v[0]))
         {
-            std::memcpy (voice.modalFor, key, sizeof (key));
-            voice.modalHz = p.v[0];
+            std::memcpy (bank.modalFor, key, sizeof (key));
+            bank.modalHz = p.v[0];
             const float hz = voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f);
             if (restMoved) // what does not follow the pitch: the ratios, the losses, the strike's gains
             {
-                const float m = p.knob[1] * 3.0f;
-                const int lo = std::min (2, (int) m);
-                const float frac = m - (float) lo;
-                const float t60 = std::max (0.03f, 8.0f * std::pow (0.01f, p.knob[3]));
-                const float pos = 0.05f + 0.9f * p.knob[4], tilt = p.knob[2] * 2.0f - 1.5f;
-                for (int i = 0; i < 12; ++i)
+#if MACHINE_SP16
+                if (shapeValid && std::memcmp (shapeKey, key + 1, sizeof (shapeKey)) == 0)
+                    bank.shape = lastShape;
+                else
+#endif
                 {
-                    voice.modalRatio[i] = std::exp (std::log (ratios[lo][i]) * (1.0f - frac) + std::log (ratios[lo + 1][i]) * frac)
-                                          * (1.0f + p.knob[7] * 0.06f * scatter[i]);
-                    voice.modalR[i] = std::exp (-6.9077553f * (1.0f + 0.25f * (float) i) / (t60 * rate));
-                    voice.modalG[i] = modalStrike (i, pos, tilt);
+                    const float m = p.knob[1] * 3.0f;
+                    const int lo = std::min (2, (int) m);
+                    const float frac = m - (float) lo;
+                    const float t60 = std::max (0.03f, 8.0f * std::pow (0.01f, p.knob[3]));
+                    const float pos = 0.05f + 0.9f * p.knob[4], tilt = p.knob[2] * 2.0f - 1.5f;
+                    for (int i = 0; i < 12; ++i)
+                    {
+                        bank.shape.ratio[i] = std::exp (std::log (ratios[lo][i]) * (1.0f - frac) + std::log (ratios[lo + 1][i]) * frac)
+                                              * (1.0f + p.knob[7] * 0.06f * scatter[i]);
+                        bank.shape.decay[i] = std::exp (-6.9077553f * (1.0f + 0.25f * (float) i) / (t60 * rate));
+                        bank.shape.gain[i] = modalStrike (i, pos, tilt);
+                    }
+#if MACHINE_SP16
+                    std::memcpy (shapeKey, key + 1, sizeof (shapeKey));
+                    lastShape = bank.shape;
+                    shapeValid = true;
+#endif
                 }
                 voice.st[1] = 1.0f + rate * (0.0001f + 0.006f * (1.0f - p.knob[5]) * (1.0f - p.knob[5])); // the mallet's width
             }
@@ -1634,19 +1854,19 @@ private:
             // can sum them to five times as much), never up.
             float sum = 0.0f;
             for (int i = 0; i < 12; ++i)
-                if (hz * voice.modalRatio[i] <= 0.45f * rate) sum += voice.modalG[i];
+                if (hz * bank.shape.ratio[i] <= 0.45f * rate) sum += bank.shape.gain[i];
             const float norm = sum > modalStrikeRef * 1.001f ? modalStrikeRef / sum : 1.0f; // (a hair over: the default itself)
             for (int i = 0; i < 12; ++i)
             {
-                const float f = hz * voice.modalRatio[i];
-                if (f > 0.45f * rate) { voice.mg[i] = voice.mb1[i] = voice.mb2[i] = 0.0f; continue; }
+                const float f = hz * bank.shape.ratio[i];
+                if (f > 0.45f * rate) { bank.mg[i] = bank.mb1[i] = bank.mb2[i] = 0.0f; continue; }
                 // The coupled (rotating) form: its tuning rests on sin w, exact to the bottom of the range at any
                 // rate, where 2 r cos w (the direct form's) runs out of float's precision close to 2.
-                const float r = voice.modalR[i];
+                const float r = bank.shape.decay[i];
                 const float w = 2.0f * dsp::pi * f * invRate;
-                voice.mb1[i] = r * std::cos (w);
-                voice.mb2[i] = r * std::sin (w);
-                voice.mg[i] = voice.modalG[i] * norm;
+                bank.mb1[i] = r * std::cos (w);
+                bank.mb2[i] = r * std::sin (w);
+                bank.mg[i] = bank.shape.gain[i] * norm;
             }
         }
         // NOISE: 0.1 (the default) as it was, easing off toward the top so a full NOISE is about as loud as the strike.
@@ -1673,8 +1893,8 @@ private:
             bool any = false;
             for (int j = 0; j < 4; ++j)
             {
-                b1[j] = voice.mb1[m + j], b2[j] = voice.mb2[m + j], g[j] = voice.mg[m + j];
-                y1[j] = voice.my1[m + j], y2[j] = voice.my2[m + j];
+                b1[j] = bank.mb1[m + j], b2[j] = bank.mb2[m + j], g[j] = bank.mg[m + j];
+                y1[j] = bank.my1[m + j], y2[j] = bank.my2[m + j];
                 any |= b1[j] != 0.0f || b2[j] != 0.0f || g[j] != 0.0f;
             }
             if (! any) continue; // above what the rate can hold
@@ -1695,7 +1915,7 @@ private:
                 y[i] += v[2];
                 y[i] += v[3];
             }
-            for (int j = 0; j < 4; ++j) voice.my1[m + j] = y1[j], voice.my2[m + j] = y2[j];
+            for (int j = 0; j < 4; ++j) bank.my1[m + j] = y1[j], bank.my2[m + j] = y2[j];
         }
         for (uint32_t i = 0; i < n; ++i)
         {
@@ -1712,10 +1932,27 @@ private:
     {
         float* line = &lineStore[(size_t) (&voice - voices) * lineLength];
         const uint32_t mask = lineLength - 1;
-        const float hz = voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f);
         const float a = 0.08f + 0.92f * p.knob[2];
         const float c = -0.6f * p.knob[5];
         const float t60 = std::max (0.02f, p.v[1]);
+        if (slow) voice.st[6] = 0.0f; // peak for this sub-block, even when the delay stays put
+#if MACHINE_SP16
+        // Reuse the loop delay, phase compensation and loss until an input
+        // moves. A fresh note always fills its line and calculates all three.
+        // PLUCK uses cacheI[0] for rounding and cacheI[1] for the initialized line length.
+        const float key[] = { voice.noteHz, pitchRatio, p.v[0], a, c, t60 };
+        const bool tune = slow && (voice.fresh || voice.cacheI[0] != rounding
+                                    || std::memcmp (voice.cacheKey, key, sizeof (key)) != 0);
+        if (tune)
+        {
+            std::memcpy (voice.cacheKey, key, sizeof (key));
+            voice.cacheI[0] = rounding;
+        }
+        const float hz = tune ? voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f) : 0.0f;
+#else
+        const bool tune = slow;
+        const float hz = voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f);
+#endif
         if (voice.st[0] < 0.0f) // plucked: the line filled with its burst
         {
             const uint32_t period = (uint32_t) std::max (2.0f, std::min ((float) lineLength - 4.0f, rate / hz));
@@ -1728,14 +1965,20 @@ private:
             }
             const uint32_t comb = 1 + (uint32_t) (p.knob[4] * 0.5f * (float) period);
             for (uint32_t j = period - 1; j >= comb && j < period; --j) line[j] -= line[j - comb];
+#if MACHINE_SP16
+            // Writes start just after the burst and advance by one. Until
+            // the first wrap, the unwritten suffix reads as silence. Avoid
+            // clearing a whole string (16 KiB at 44.1 kHz) on every strike.
+            voice.cacheI[1] = period;
+#else
             for (uint32_t j = period; j < lineLength; ++j) line[j] = 0.0f;
+#endif
             voice.write = period;
             voice.st[0] = 0.0f;
             voice.aux.set (220.0f, 0.6f, rate); // BODY's box
         }
-        if (slow)
+        if (tune)
         {
-            voice.st[6] = 0.0f; // the loudest this sub-block, as MODAL's
             // The loop's length and loss for this sub-block, worked out here rather than each sample. TENSION's
             // glide still moves the length sample by sample (to second order: it is a few per cent at most).
             voice.st[4] = rate / hz;
@@ -1751,6 +1994,9 @@ private:
         const float period = voice.st[4], loss = voice.st[5], comp = voice.st[7], top = (float) lineLength - 4.0f;
         const float tension = p.v[7] * 0.06f, tc = pluckTensionCoef;
         const float body = p.knob[6] * 2.0f;
+#if MACHINE_SP16
+        uint32_t filled = voice.cacheI[1];
+#endif
         for (uint32_t i = 0; i < n; ++i)
         {
             const float u = tension * voice.e[2];
@@ -1759,8 +2005,16 @@ private:
             if (readAt < 0.0f) readAt += (float) lineLength;
             const uint32_t i0 = (uint32_t) readAt;
             const float f = readAt - (float) i0;
+#if MACHINE_SP16
+            const uint32_t first = i0 & mask, second = (i0 + 1) & mask;
+            const float y0 = first < filled ? line[first] : 0.0f;
+            const float y1 = second < filled ? line[second] : 0.0f;
+            const float y = y0 + (y1 - y0) * f;
+            if (filled < lineLength) ++filled;
+#else
             const float y0 = line[i0 & mask];
             const float y = y0 + (line[(i0 + 1) & mask] - y0) * f;
+#endif
             voice.st[1] += a * (y - voice.st[1]);
             const float v = voice.st[1] * loss;
             const float ap = c * v + voice.st[2] - c * voice.st[3];
@@ -1773,6 +2027,9 @@ private:
             out[i] = 0.6f * (y + body * voice.aux.band (y));
             voice.st[6] = std::max (voice.st[6], std::fabs (y));
         }
+#if MACHINE_SP16
+        voice.cacheI[1] = filled;
+#endif
         return voice.t > (uint32_t) (rate * 0.05f) && voice.st[6] < silent;
     }
 
