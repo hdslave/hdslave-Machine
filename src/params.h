@@ -15,7 +15,11 @@
 #include <strings.h>
 
 #ifndef MACHINE_VERSION
+#if MACHINE_SP16
+#define MACHINE_VERSION "0.2.1-sp16.4"
+#else
 #define MACHINE_VERSION "0.2.1"
+#endif
 #endif
 
 namespace machine

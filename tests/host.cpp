@@ -86,6 +86,7 @@ struct OutEvents
 {
     std::vector<std::pair<clap_id, double>> values;
     std::vector<uint32_t> flags, times;
+    std::function<void()> onFirstValue;
     bool refuse = false;
     int refused = 0;
     clap_output_events out { this, [] (const clap_output_events* o, const clap_event_header* h) {
@@ -101,6 +102,7 @@ struct OutEvents
             self->values.push_back ({ v->param_id, v->value });
             self->flags.push_back (h->flags);
             self->times.push_back (h->time);
+            if (self->values.size() == 1 && self->onFirstValue) self->onFirstValue();
         }
         return true;
     } };
@@ -116,6 +118,7 @@ struct At
     std::string name = {};
     uint8_t m[3] {};
     int32_t id = -1;
+    int16_t channel = 0;
 };
 
 struct Instance
@@ -198,6 +201,11 @@ struct Instance
                 else if (a.kind == At::choke) e.note (t, CLAP_EVENT_NOTE_CHOKE, (int16_t) a.key, 0.0, a.id);
                 else if (a.kind == At::param) e.param (t, id (a.name), a.value);
                 else e.midi (t, a.m[0], a.m[1], a.m[2]);
+                if (a.kind == At::on || a.kind == At::off || a.kind == At::choke)
+                {
+                    e.list.back().note.channel = a.channel;
+                    if (a.channel == -1) e.list.back().note.port_index = -1;
+                }
             }
             e.sort();
             float* outs[2] = { left.data() + at, right.data() + at };
@@ -298,6 +306,128 @@ const char* const dataNames[] = { "Data A", "Data B", "Data C", "Data D", "Data 
 // A pure sine from FM TONE: no modulation, the carrier alone.
 const std::vector<std::pair<std::string, double>> pureSine { { "Data A", 0.0 }, { "FM A Level", 0.0 }, { "FM B Level", 0.0 },
                                                              { "Data E", 0.5 }, { "Data F", 0.0 }, { "Data G", 0.0 }, { "Data H", 0.0 } };
+
+void sp16Lifecycle()
+{
+    Instance synth (44100);
+    if (!synth.plugin->get_extension (synth.plugin, "org.sixteen.screen/2")) return;
+    std::vector<float> l, r;
+    synth.setup (pureSine);
+    synth.setup ({ { "Amp Release", 0.1 } });
+    // Model a main-thread preset load while the audio thread is returning
+    // the first automatic Data value. Later defaults must not leak into it.
+    for (const char* selector : {"Machine", "Kit 1 Machine"})
+    {
+        Instance changing (44100), reference (44100);
+        CHECK (reference.loadPreset ("fm-pad"));
+        OutEvents out;
+        out.onFirstValue = [&] { CHECK (changing.loadPreset ("fm-pad")); };
+        changing.setup ({{selector, 2}}, &out);
+        CHECK (!out.values.empty());
+        changing.render (.01, {}, l, r, 64);
+        for (const auto& item : reference.ids)
+            CHECK (changing.value (item.first) == reference.value (item.first));
+    }
+    // Two held notes at the slide source have different IDs. Only the
+    // newest goes to the destination. Choking it must leave the first one.
+    {
+        Instance slide (44100);
+        slide.setup (pureSine);
+        slide.render (.3, {{0, At::on, 60, .8, "", {}, 1}, {1000, At::on, 60, .9, "", {}, 2},
+                           {2000, At::midi, 0, 0, "", {0xb0, 84, 60}}, {2000, At::on, 64, 1., "", {}, 3},
+                           {4000, At::choke, 64, 0, "", {}, 3}, {9000, At::choke, 60, 0, "", {}, 1}}, l, r, 64);
+        CHECK (rms (l, 6000, 8800) > .08);
+        CHECK (peak (l, 10500) < 1e-5);
+    }
+    // A note on another channel between CC84 and its destination must
+    // neither consume the slide nor take the other channel's source.
+    {
+        Instance slide (44100);
+        slide.setup (pureSine);
+        slide.render (.25, {{0, At::on, 60, 1., "", {}, 1, 3}, {0, At::on, 60, .8, "", {}, 2, 2},
+                            {1000, At::midi, 0, 0, "", {0xb3, 84, 60}}, {1100, At::on, 66, 1., "", {}, 3, 2},
+                            {1200, At::on, 64, 1., "", {}, 4, 3}, {3000, At::choke, 66, 0, "", {}, 3, 2},
+                            {3000, At::choke, 64, 0, "", {}, 4, 3}, {6000, At::choke, 60, 0, "", {}, 2, 2}}, l, r, 64);
+        CHECK (rms (l, 4000, 5800) > .08);
+        CHECK (peak (l, 7500) < 1e-5);
+    }
+    // A key released under sustain gives way to a new ID on that key.
+    {
+        Instance pedal (44100);
+        pedal.setup (pureSine);
+        pedal.setup ({{"Amp Release", .1}});
+        pedal.render (.4, {{0, At::on, 60, 1, "", {}, 1}, {1000, At::midi, 0, 0, "", {0xb0, 64, 127}},
+                           {2000, At::off, 60, 0, "", {}, 1}, {4000, At::on, 60, .2, "", {}, 2},
+                           {5000, At::choke, 60, 0, "", {}, 2}}, l, r, 64);
+        CHECK (rms (l, 2200, 3800) > .08);
+        CHECK (peak (l, 14500) < 1e-5);
+    }
+    // GENDY seeds its points at the note, before the first control tick.
+    // Reset must discard a Data modulation left behind by the previous run.
+    {
+        Instance used (44100), fresh (44100);
+        used.setup ({{"LFO Dest", 3}, {"LFO Depth", 1}, {"LFO Wave", 2}});
+        used.plugin->reset (used.plugin);
+        fresh.plugin->reset (fresh.plugin);
+        std::vector<At> strike {{0, At::param, 0, 14, "Machine"}, {0, At::param, 0, 0, "LFO Depth"},
+                                {0, At::param, 0, 0, "Data B"}, {0, At::param, 0, 0, "Data C"}, {0, At::on, 60}};
+        std::vector<float> a, b;
+        used.render (.05, strike, l, r, 64);
+        fresh.render (.05, strike, a, b, 64);
+        CHECK (peak (l) > .01 && l == a && r == b);
+    }
+    // Stop releases both a pedal-held note and one whose key is still down.
+    synth.render (0.6, {{0, At::midi, 0, 0, "", {0xb0, 64, 127}}, {0, At::on, 60}, {1000, At::off, 60},
+                        {3000, At::on, 64}, {5000, At::off, -1, 0, "", {}, -1, -1}}, l, r, 64);
+    CHECK (rms (l, 2000, 3000) > 0.08 && peak (l, 18000) < 1e-5);
+    // Releasing the later note first must leave the earlier one sounding.
+    for (bool sameFrame : {false, true})
+    {
+        Instance layered (44100);
+        layered.setup (pureSine);
+        layered.render (0.9, {{0, At::on, 60, .8, "", {}, 1}, {sameFrame ? 0u : 2000u, At::on, 60, 1, "", {}, 2},
+                              {5000, At::off, 60, 0, "", {}, 2}}, l, r, 64);
+        CHECK (rms (l, 30000, 39000) > .08);
+        layered.render (0.1, {{0, At::choke, 60, 0, "", {}, 1}}, l, r, 64);
+        CHECK (peak (l, 3000) < 1e-5);
+    }
+    for (auto kind : {At::off, At::choke})
+    {
+        Instance channels (44100);
+        channels.setup (pureSine);
+        channels.render (0.9, {{0, At::on, 60, 1, "", {}, -1, 3}, {2000, kind, 60, 0, "", {}, -1, 2},
+                               {4000, kind, 60, 0, "", {}, 77, 3}}, l, r, 64);
+        CHECK (rms (l, 30000, 39000) > .08);
+    }
+    // KICK with accent at zero ignores velocity. Only MIDI uses 0 as an off.
+    Instance drum (44100);
+    drum.setup ({{"Machine", 17}, {"Data J", 0}});
+    drum.render (.2, {{0, At::on, 60, 0}}, l, r, 64);
+    CHECK (peak (l) > .01);
+    drum.plugin->reset (drum.plugin);
+    drum.render (.2, {{0, At::midi, 60, 0, "", {0x90, 60, 0}}}, l, r, 64);
+    CHECK (peak (l) == 0);
+
+    // Simulate an audio block landing while the host streams a save to disk.
+    auto save = [&] (bool automate) {
+        struct Sink { Instance& m; bool automate; std::vector<uint8_t> bytes; } sink {synth, automate, {}};
+        clap_ostream stream { &sink, [] (const clap_ostream* os, const void* data, uint64_t n) -> int64_t {
+            auto& s = *static_cast<Sink*> (os->ctx);
+            s.bytes.insert (s.bytes.end(), (const uint8_t*) data, (const uint8_t*) data + n);
+            if (s.automate && s.bytes.size() >= 20)
+            {
+                s.automate = false;
+                s.m.setup ({{"Machine", 1}});
+            }
+            return n;
+        }};
+        CHECK (synth.state->save (synth.plugin, &stream));
+        return sink.bytes;
+    };
+    const auto before = save (false);
+    CHECK (save (true) == before);
+    CHECK (save (false) != before);
+}
 
 void description()
 {
@@ -2082,6 +2212,7 @@ int main (int argc, char** argv)
     CHECK (factory != nullptr);
     if (factory == nullptr) return 1;
     description();
+    sp16Lifecycle();
     parameters();
     fmTone (argv[2]);
     drums (argv[2]);

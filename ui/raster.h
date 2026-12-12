@@ -45,19 +45,70 @@ inline Ink mix(Ink a, Ink b, int weight) {
 struct Raster {
     Ink *buf;
     int w, h, left = 0, right;
+#if MACHINE_SP16
+    // Shared diagrams use logical coordinates. Paint into the host's 2x region
+    // directly, with its row padding and the reserved title area clipped out.
+    int pitch2x = 0, firstRow = 0;
+    void stroke2x(int x, int y, int u, int v, Ink c) {
+        const bool steep = std::abs(v - y) > std::abs(u - x);
+        if (steep) {
+            std::swap(x, y);
+            std::swap(u, v);
+        }
+        if (u < x) {
+            std::swap(x, u);
+            std::swap(y, v);
+        }
+        // Integrate a two-pixel stroke down the minor axis. Horizontal and
+        // vertical lines stay solid. Only the two edge pixels need blending.
+        const int span = 2 * (u - x) + 1;
+        const int step = (v - y) * 65536 / span;
+        for (int i = 0; i <= span; ++i) {
+            const int at = (y * 65536 + step * i + 64) >> 7;
+            const int major = 2 * x + i, minor = at >> 8, frac = at & 255;
+            for (int j = 0; j < (frac ? 3 : 2); ++j) {
+                const int px = steep ? minor + j : major, py = steep ? major : minor + j;
+                if (px < 2 * left || px >= 2 * right || py < 2 * firstRow || py >= 2 * h)
+                    continue;
+                Ink &dst = buf[py * pitch2x + px];
+                const int weight = j == 0 ? 256 - frac : j == 1 ? 256 : frac;
+                dst = weight == 256 ? c : mix(dst, c, weight);
+            }
+        }
+    }
+#endif
     Raster(Ink *p, int width, int height) : buf(p), w(width), h(height), right(width) {}
     void box(int x, int y, int width, int height, Ink c) {
         int x0 = std::max(x, left), x1 = std::min(x + width, right);
         if (x0 >= x1)
             return;
+#if MACHINE_SP16
+        if (pitch2x) {
+            for (int j = 2 * std::max(firstRow, y); j < 2 * std::min(h, y + height); ++j)
+                std::fill(buf + j * pitch2x + 2 * x0, buf + j * pitch2x + 2 * x1, c);
+            return;
+        }
+#endif
         for (int j = std::max(0, y); j < std::min(h, y + height); ++j)
             std::fill(buf + j * w + x0, buf + j * w + x1, c);
     }
     void dot(int x, int y, Ink c) {
+#if MACHINE_SP16
+        if (pitch2x) {
+            box(x, y, 1, 1, c);
+            return;
+        }
+#endif
         if (x >= left && x < right && y >= 0 && y < h)
             buf[y * w + x] = c;
     }
     void line(int x, int y, int u, int v, Ink c) {
+#if MACHINE_SP16
+        if (pitch2x) {
+            stroke2x(x, y, u, v, c);
+            return;
+        }
+#endif
         int dx = std::abs(u - x), dy = -std::abs(v - y), sx = x < u ? 1 : -1, sy = y < v ? 1 : -1,
             e = dx + dy;
         for (;;) {
@@ -82,6 +133,10 @@ struct Raster {
         box(x + a - 1, y, 1, b, c);
     }
     void text(int x, int y, const char *s, Ink ink, int limit = 24, bool big = false) {
+#if MACHINE_SP16
+        if (pitch2x) // Captions are set separately in the native font.
+            return;
+#endif
         for (int i = 0; i < limit && s[i]; ++i) {
             unsigned ch = static_cast<unsigned char>(s[i]);
             int g = (ch >= 32 && ch <= 127 ? ch : '?') - 32;

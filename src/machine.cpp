@@ -1,16 +1,25 @@
 // hdslave Machine: a multi-machine synth (an FM voice, drum machines, a kit of them, and a barrage of stranger voices)
-// as a CLAP plug-in, made for the Akai MPC Sample. This file is the CLAP side: the factory, ports, parameters, state, presets and the process
+// as a CLAP plug-in for the MPC Sample and SP-16. This file is the CLAP side: the factory, ports, parameters, state, presets and the process
 // call, which cuts the block at each event so every change lands on its frame. The sound is in engine.h.
 #include "engine.h"
 #include "params.h"
 #include "presets.h"
-#if MACHINE_SCREEN
+#if MACHINE_SCREEN || MACHINE_SP16
 #include "machine_ui.h"
-#include "melodee_screen.h"
 #include "kinds.h"
+#endif
+#if MACHINE_SCREEN
+#include "melodee_screen.h"
 #endif
 
 #include <clap/clap.h>
+#if MACHINE_SP16
+#include "sp16.h"
+#include "sp16_fonts.h"
+#include "raster.h"
+#include "sp16_art.h"
+#include <thread>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -23,7 +32,7 @@ namespace machine
 {
 namespace
 {
-#if MACHINE_SCREEN
+#if MACHINE_SCREEN || MACHINE_SP16
 // The page numbers the machines again (ui/kinds.h) in the order the MACHINE parameter lists them: the two lists
 // are one list, and the model's numbers only mean anything while they stay that way.
 static_assert ((uint8_t) ui::Kind::FmTone == fmTone && (uint8_t) ui::Kind::Bd == bd && (uint8_t) ui::Kind::Sd == sd
@@ -106,11 +115,18 @@ struct Plugin
     // Melodee's screen (melodee_screen.h, ui/): the page, its model, and what it asks of the audio side.
     const melodee_screen_host_t* screenHost = nullptr;
     ui::Screen screen;
-    ui::Model model {};
-    int slotPicked = 0;            // KIT: the slot shown (the last pad played, or SLOT)
     uint32_t hitsSeen = 0;
     std::atomic<bool> animating { true };
-    uint32_t sincePaintAsk = 0;    // frames since the audio side last asked for a paint
+    uint32_t sincePaintAsk = 0;
+#elif MACHINE_SP16
+    sp16::Panel panel;
+    // Single writer, process or active flush. An odd value covers a host
+    // parameter change and the Data resets caused by a machine change.
+    std::atomic<uint32_t> automationSeq {0};
+#endif
+#if MACHINE_SCREEN || MACHINE_SP16
+    ui::Model model {};
+    int slotPicked = 0;            // KIT: selected by touch on SP-16, or by pad / SLOT on MPC
     std::atomic<float> scope[128] {};
 #endif
 };
@@ -128,13 +144,13 @@ uint8_t slotMachineOf (const Plugin& p, uint32_t slot)
     return slotKinds[std::min<int> ((int) valueOf (p, kitId (slot, ParamId::kitMachine)), slotKindCount - 1)];
 }
 
-// A value the plug-in set itself, told to the host. Not a move of the user's: a recording host leaves it out.
+// Internal resets default to DONT_RECORD. The SP-16 panel marks user edits live.
 // False when there is no queue or the host refused it.
-bool pushValue (const clap_output_events* out, uint32_t time, uint32_t id, float value)
+bool pushValue (const clap_output_events* out, uint32_t time, uint32_t id, float value, uint32_t flags = CLAP_EVENT_DONT_RECORD)
 {
     if (out == nullptr) return false;
     clap_event_param_value e {};
-    e.header = { sizeof (e), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_DONT_RECORD };
+    e.header = { sizeof (e), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, flags };
     e.param_id = id;
     e.note_id = e.port_index = e.channel = e.key = -1;
     e.value = value;
@@ -194,6 +210,10 @@ void store (Plugin& p, uint32_t id, float value, bool live)
 {
     const int index = paramIndex (id);
     if (index < 0) return;
+#if MACHINE_SP16
+    if (live && p.panel.report[index].load (std::memory_order_relaxed))
+        p.panel.report[index].fetch_and (sp16::Panel::Held, std::memory_order_relaxed);
+#endif
     p.values[index].store (value, std::memory_order_relaxed);
     if (live)
     {
@@ -212,42 +232,66 @@ void endMain (Plugin& p)
     p.mainChanged.store (true, std::memory_order_release);
 }
 
-// A machine changed by hand or automation: its Data start from the new machine's defaults (as on the hardware), and
-// the host hears of each (`toHost`: an automated change, told through `out` or kept until there is room; the page's
-// edits ask the host to read every value again instead). A state or preset sets Data itself, so it never comes here.
-void newMachine (Plugin& p, uint32_t id, float before, float after, uint32_t time, const clap_output_events* out, bool live, bool toHost)
+// Publish the selector and all its Data before calling the host. An output
+// callback can overlap a preset load or a second selection on the panel.
+bool newMachine (Plugin& p, uint32_t id, float before, float after, bool live)
 {
-    if ((int) before == (int) after) return;
+    if ((int) before == (int) after) return false;
     uint32_t slot = 0, field = 0;
+    const bool inSlot = kitField (id, slot, field);
+    uint8_t kind;
     if (id == ParamId::machine)
     {
-        const uint8_t kind = (uint8_t) std::min<int> ((int) after, kindCount - 1), was = (uint8_t) std::min<int> ((int) before, kindCount - 1);
-        if (kind == kit) // KIT's Data are the slots': Data A-J keep what they had, for the machine left
+        kind = (uint8_t) std::min<int> ((int) after, kindCount - 1);
+        const uint8_t was = (uint8_t) std::min<int> ((int) before, kindCount - 1);
+        if (kind == kit)
         {
             p.beforeKit.store (was, std::memory_order_relaxed);
-            return;
+            return false;
         }
-        if (was == kit && kind == p.beforeKit.load (std::memory_order_relaxed)) return; // back to it from KIT, as it was
-        if (live) p.resetThisBlock = true;
-        for (uint32_t k = 0; k < dataCount; ++k)
-        {
-            const float def = dataSpec (kind, k).used() ? dataSpec (kind, k).def : 0.0f;
-            store (p, dataId (k), def, live);
-            if (toHost) tell (p, out, time, paramIndex (dataId (k)));
-        }
+        if (was == kit && kind == p.beforeKit.load (std::memory_order_relaxed)) return false;
     }
-    else if (kitField (id, slot, field) && field == ParamId::kitMachine)
+    else if (inSlot && field == ParamId::kitMachine)
+        kind = slotKinds[std::min<int> ((int) after, slotKindCount - 1)];
+    else return false;
+
+    if (live) p.resetThisBlock = true;
+    for (uint32_t k = 0; k < dataCount; ++k)
     {
-        const uint8_t kind = slotKinds[std::min<int> ((int) after, slotKindCount - 1)];
-        if (live) p.resetThisBlock = true;
-        for (uint32_t k = 0; k < dataCount; ++k)
-        {
-            const float def = dataSpec (kind, k).used() ? dataSpec (kind, k).def : 0.0f;
-            store (p, kitDataId (slot, k), def, live);
-            if (toHost) tell (p, out, time, paramIndex (kitDataId (slot, k)));
-        }
+        const float def = dataSpec (kind, k).used() ? dataSpec (kind, k).def : 0.0f;
+        store (p, inSlot ? kitDataId (slot, k) : dataId (k), def, live);
+    }
+    return true;
+}
+
+void tellDefaults (Plugin& p, uint32_t id, uint32_t time, const clap_output_events* out)
+{
+    uint32_t slot = 0, field = 0;
+    const bool inSlot = kitField (id, slot, field);
+    for (uint32_t k = 0; k < dataCount; ++k)
+        tell (p, out, time, paramIndex (inSlot ? kitDataId (slot, k) : dataId (k)));
+}
+
+#if MACHINE_SP16
+// Main thread only. If automation interrupted a multi-value write, repeat
+// the complete set before endMain publishes it. Neither writer calls the
+// host in this interval. The audio thread never waits for the main thread.
+template <class Write> void writePanelValues (Plugin& p, Write write)
+{
+    for (;;)
+    {
+        const auto seq = p.automationSeq.load (std::memory_order_acquire);
+        if (seq & 1) { std::this_thread::yield(); continue; }
+        write();
+        std::atomic_thread_fence (std::memory_order_seq_cst);
+        if (p.automationSeq.load (std::memory_order_acquire) == seq) return;
     }
 }
+#endif
+
+#if MACHINE_SP16
+#include "sp16_events.h"
+#endif
 
 // Parameters --------------------------------------------------------------------------------------------------
 
@@ -313,13 +357,18 @@ bool paramsFromText (const clap_plugin* plugin, clap_id id, const char* text, do
 void midi (Plugin& p, const uint8_t data[3])
 {
     const uint8_t status = data[0] & 0xf0;
-    if (status == 0x90 && data[2] > 0) p.engine.noteOn (data[1] & 0x7f, (float) (data[2] & 0x7f) / 127.0f);
-    else if (status == 0x80 || (status == 0x90 && data[2] == 0)) p.engine.noteOff (data[1] & 0x7f);
+#if MACHINE_SP16
+    const NoteAddress note {-1, int16_t (data[0] & 15)};
+#else
+    constexpr NoteAddress note = -1;
+#endif
+    if (status == 0x90 && data[2] > 0) p.engine.noteOn (data[1] & 0x7f, (float) (data[2] & 0x7f) / 127.0f, note);
+    else if (status == 0x80 || (status == 0x90 && data[2] == 0)) p.engine.noteOff (data[1] & 0x7f, note);
     else if (status == 0xe0) p.engine.bend ((float) (((data[2] & 0x7f) << 7 | (data[1] & 0x7f)) - 8192) / 8192.0f * 2.0f);
     else if (status == 0xb0 && data[1] == 1) p.engine.modWheel ((float) (data[2] & 0x7f) / 127.0f);
     else if (status == 0xb0 && data[1] == 64) p.engine.sustainPedal ((data[2] & 0x7f) >= 64);
     else if (status == 0xb0 && data[1] == 68) p.engine.legato ((data[2] & 0x7f) >= 64);
-    else if (status == 0xb0 && data[1] == 84) p.engine.portamento (data[2] & 0x7f);
+    else if (status == 0xb0 && data[1] == 84) p.engine.portamento (data[2] & 0x7f, note);
     else if (status == 0xb0 && data[1] == 121) p.engine.resetControllers(); // the controllers and pedals to rest
     else if (status == 0xb0 && data[1] == 123) p.engine.releaseAllNotes();  // all notes off: released
     else if (status == 0xb0 && data[1] == 120) p.engine.allNotesOff();      // all sound off: choked
@@ -339,14 +388,42 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
             const auto& info = paramAt ((uint32_t) index);
             const float value = clampParam (info, (float) v->value);
             const float before = p.applied[index];
+#if MACHINE_SP16
+            const auto seq = p.automationSeq.load (std::memory_order_relaxed);
+            p.automationSeq.store (seq + 1, std::memory_order_relaxed);
+            std::atomic_thread_fence (std::memory_order_release);
+#endif
             store (p, info.id, value, true);
-            if (info.text == Text::machine || info.text == Text::kitMachine) newMachine (p, info.id, before, value, time, out, true, true);
-            // A Data value the host sets after a machine's reset in the same block: told back, so the host's copy is
-            // this value and not the reset's default it heard a moment before.
+            const bool selector = info.text == Text::machine || info.text == Text::kitMachine;
+            const bool reset = selector && newMachine (p, info.id, before, value, true);
+#if MACHINE_SP16
+            p.automationSeq.store (seq + 2, std::memory_order_release);
+#endif
+            if (reset) tellDefaults (p, info.id, time, out);
+            // A later host edit supersedes a default we already sent.
             else if (p.resetThisBlock && dataOf (info.id) >= 0) tell (p, out, time, index);
             break;
         }
         case CLAP_EVENT_NOTE_ON:
+#if MACHINE_SP16
+        case CLAP_EVENT_NOTE_OFF:
+        case CLAP_EVENT_NOTE_CHOKE:
+        {
+            const auto& n = *reinterpret_cast<const clap_event_note*> (e);
+            if (n.port_index > 0 || n.key >= 128) break;
+            const NoteAddress note {n.note_id, n.channel};
+            if (e->type == CLAP_EVENT_NOTE_ON)
+            {
+                // Velocity zero is a valid CLAP strike. MIDI handles it separately.
+                if (n.key >= 0) p.engine.noteOn (n.key, (float) n.velocity, note);
+            }
+            else if (e->type == CLAP_EVENT_NOTE_CHOKE) p.engine.chokeKey (n.key, note);
+            else if (n.key == -1 && n.note_id == -1 && n.channel == -1 && n.port_index == -1)
+                p.engine.releaseAllNotes(); // Stop or scene change releases pedal-held notes too.
+            else p.engine.noteOff (n.key, note);
+            break;
+        }
+#else
         {
             const auto* n = reinterpret_cast<const clap_event_note*> (e);
             if (n->key >= 0 && n->key < 128)
@@ -370,15 +447,55 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
             p.engine.chokeKey (n->key, n->note_id);
             break;
         }
+#endif
         case CLAP_EVENT_MIDI: midi (p, reinterpret_cast<const clap_event_midi*> (e)->data); break;
         default: break;
+    }
+}
+
+void takeMain (Plugin& p)
+{
+    // Values the main thread changed (a state or preset loaded, a flush, the page's edit): taken as one set, the
+    // machine first. A set still being written waits for the next block.
+    if (p.mainChanged.exchange (false, std::memory_order_acq_rel))
+    {
+        const uint32_t seq = p.mainSeq.load (std::memory_order_acquire);
+        float set[paramCount];
+        for (uint32_t i = 0; i < paramCount; ++i) set[i] = p.values[i].load (std::memory_order_relaxed);
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if ((seq & 1) != 0 || p.mainSeq.load (std::memory_order_relaxed) != seq)
+            p.mainChanged.store (true, std::memory_order_relaxed);
+        else
+        {
+            const int machineRow = paramIndex (ParamId::machine);
+            for (int pass = 0; pass < 2; ++pass)
+                for (uint32_t i = 0; i < paramCount; ++i)
+                {
+                    if ((pass == 0) != ((int) i == machineRow)) continue;
+                    if (set[i] != p.applied[i]) p.applied[i] = set[i], p.engine.set (paramAt (i).id, set[i]);
+                }
+        }
     }
 }
 
 void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const clap_output_events* out)
 {
     auto& p = of (plugin);
-    const uint32_t count = in->size (in);
+    const uint32_t count = in != nullptr ? in->size (in) : 0;
+#if MACHINE_SP16
+    // Flush runs on the audio thread while active. It must not act as a second
+    // writer of mainSeq, or race the page or a load through an even count.
+    takeMain (p);
+    p.resetThisBlock = false;
+    p.lastFrame = 0;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto* e = in->get (in, i);
+        if (e->type == CLAP_EVENT_PARAM_VALUE) handle (p, e, out);
+    }
+    sendPanel (p, out, 0);
+    if (count) redraw (p);
+#else
     bool reset = false;
     beginMain (p);
     for (uint32_t i = 0; i < count; ++i)
@@ -394,24 +511,22 @@ void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const 
         store (p, info.id, value, false);
         if (info.text == Text::machine || info.text == Text::kitMachine)
         {
-            newMachine (p, info.id, before, value, 0, out, false, true);
+            if (newMachine (p, info.id, before, value, false)) tellDefaults (p, info.id, 0, out);
             reset |= (int) before != (int) value;
         }
         else if (reset && dataOf (info.id) >= 0) tell (p, out, 0, index); // as handle() does
     }
     endMain (p);
+#endif
     tellUnreported (p, out, 0); // after the host's own values, which the current ones already hold
     askToReport (p, out == nullptr);
 }
 
 const clap_plugin_params paramsExtension { paramsCount, paramsInfo, paramsValue, paramsToText, paramsFromText, paramsFlush };
 
-#if MACHINE_SCREEN
-// Melodee's screen ----------------------------------------------------------------------------------------------
-// The page (ui/) draws a Model: the machine across the top, then one row a parameter, grouped. Its rows are built
-// here from the values each time it is asked to paint, take an input or name K1-K3 (main-thread calls, one at a
-// time). Its edits are values from the main thread, as a state's are: the engine takes them at its next block, and
-// the host is told to read them again.
+#if MACHINE_SCREEN || MACHINE_SP16
+// Both panels build the same rows and voice diagrams on the main thread. The SP-16 arranges
+// rows in touch groups and reports edits through CLAP. The MPC uses a cursor and three knobs.
 constexpr uint32_t slotRowId = 0xffffff00u; // KIT's SLOT row: which slot the page shows, not a parameter
 
 void addRow (Plugin& p, uint32_t id, ui::Group group, ui::Role role, uint8_t data, const char* name, uint16_t steps, bool bipolar,
@@ -462,19 +577,28 @@ void fillModel (Plugin& p)
     m.rowCount = 0;
     const uint8_t kind = machineOf (p);
     m.machine = kind;
+#if MACHINE_SCREEN
     // KIT: the slot the last pad played, unless SLOT picked another since.
     const uint32_t hits = p.engine.kitHits();
     if (hits != p.hitsSeen) p.hitsSeen = hits, p.slotPicked = p.engine.slotShown();
+#endif
     m.kitSlot = (uint8_t) p.slotPicked;
     for (uint32_t s = 0; s < kitSlots; ++s) m.kitMachines[s] = slotMachineOf (p, s);
     for (uint32_t i = 0; i < 8; ++i) m.voices[i] = p.engine.meter (i);
-    for (uint32_t i = 0; i < 128; ++i) m.scope[i] = p.scope[i].load (std::memory_order_relaxed);
+#if MACHINE_SP16
+    const auto start = p.panel.next.load (std::memory_order_acquire);
+#else
+    constexpr unsigned start = 0;
+#endif
+    for (uint32_t i = 0; i < 128; ++i) m.scope[i] = p.scope[(i + start) & 127].load (std::memory_order_relaxed);
 
     addRow (p, ParamId::machine, ui::Group::Machine, ui::Role::Machine, 255, "MACHINE", kindCount, false, 0.0f, kind, bd);
     if (kind == kit)
     {
         const uint32_t s = (uint32_t) p.slotPicked;
-        const uint8_t slotKind = slotMachineOf (p, s);
+        // Automation can switch the slot while rows are being built. Keep
+        // the choice grid, row type and slot heading on the same snapshot.
+        const uint8_t slotKind = m.kitMachines[s];
         if (m.rowCount < 40)
         {
             auto& row = m.rows[m.rowCount++];
@@ -523,6 +647,10 @@ void fillModel (Plugin& p)
     addShared (p, ui::Group::Lfo, ui::Role::LfoDest, lfoDest, kind);
 }
 
+#endif
+#if MACHINE_SP16
+#include "sp16_panel.h"
+#elif MACHINE_SCREEN
 // An edit from the page: a value (0..1 of its range), or SLOT.
 void applyEdit (Plugin& p, const ui::Edit& e)
 {
@@ -537,7 +665,7 @@ void applyEdit (Plugin& p, const ui::Edit& e)
     const float value = clampParam (par, par.min + std::min (1.0f, std::max (0.0f, e.value)) * (par.max - par.min));
     const float before = p.values[index].load (std::memory_order_relaxed);
     store (p, e.id, value, false);
-    if (par.text == Text::machine || par.text == Text::kitMachine) newMachine (p, e.id, before, value, 0, nullptr, false, false);
+    if (par.text == Text::machine || par.text == Text::kitMachine) newMachine (p, e.id, before, value, false);
 }
 
 bool screenDraw (const void* plugin, const melodee_screen_frame_t* c)
@@ -643,6 +771,8 @@ void askPaint (Plugin& p)
 {
 #if MACHINE_SCREEN
     if (p.screenHost != nullptr) p.screenHost->redraw (p.host, 0);
+#elif MACHINE_SP16
+    redraw (p);
 #else
     (void) p;
 #endif
@@ -652,25 +782,54 @@ void askPaint (Plugin& p)
 // (kindCount: unknown). The machine first, so the engine never resets what comes with it.
 void setAll (Plugin& p, const float* values, uint8_t before)
 {
-    p.beforeKit.store (before, std::memory_order_relaxed);
     beginMain (p);
-    for (uint32_t i = 0; i < paramCount; ++i) p.values[i].store (values[i], std::memory_order_relaxed);
+    auto publish = [&] {
+        p.beforeKit.store (before, std::memory_order_relaxed);
+        for (uint32_t i = 0; i < paramCount; ++i) p.values[i].store (values[i], std::memory_order_relaxed);
+    };
+#if MACHINE_SP16
+    const bool finish = cancelPanel (p);
+    writePanelValues (p, publish);
+#else
+    publish();
+#endif
     endMain (p);
     if (! p.active) // not processing: the engine takes them now; otherwise at the next block
         for (uint32_t i = 0; i < paramCount; ++i) p.applied[i] = values[i], p.engine.set (paramAt (i).id, values[i]);
+#if MACHINE_SP16
+    if (finish) wakePanel (p);
+#endif
 }
 
 bool stateSave (const clap_plugin* plugin, const clap_ostream* stream)
 {
     auto& p = of (plugin);
     const uint32_t header[2] = { stateVersion, paramCount + 1 };
+    // Take the complete snapshot before the first stream callback. A slow
+    // write can span many blocks and several changes of engine.
+    float values[paramCount];
+    uint8_t prior;
+#if MACHINE_SP16
+    for (unsigned attempt = 0; ; ++attempt)
+    {
+        if (attempt == 64) return false;
+        const auto seq = p.automationSeq.load (std::memory_order_acquire);
+        if (seq & 1) { std::this_thread::yield(); continue; }
+#endif
+        for (uint32_t i = 0; i < paramCount; ++i) values[i] = p.values[i].load (std::memory_order_relaxed);
+        prior = p.beforeKit.load (std::memory_order_relaxed);
+#if MACHINE_SP16
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if (seq == p.automationSeq.load (std::memory_order_relaxed)) break;
+    }
+#endif
     if (! writeAll (stream, stateTag, 4) || ! writeAll (stream, header, sizeof (header))) return false;
     for (uint32_t i = 0; i < paramCount; ++i)
     {
-        const struct { uint32_t id; float value; } pair { paramAt (i).id, p.values[i].load (std::memory_order_relaxed) };
+        const struct { uint32_t id; float value; } pair { paramAt (i).id, values[i] };
         if (! writeAll (stream, &pair, sizeof (pair))) return false;
     }
-    const struct { uint32_t id; float value; } before { beforeKitId, (float) p.beforeKit.load (std::memory_order_relaxed) };
+    const struct { uint32_t id; float value; } before { beforeKitId, (float) prior };
     return writeAll (stream, &before, sizeof (before));
 }
 
@@ -698,6 +857,10 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
         if (index >= 0) loaded[index] = clampParam (paramAt ((uint32_t) index), pair.value);
     }
     setAll (p, loaded, before);
+#if MACHINE_SP16
+    if (p.hostParams && p.hostParams->rescan)
+        p.hostParams->rescan (p.host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
+#endif
     askPaint (p);
     return true;
 }
@@ -765,6 +928,8 @@ bool pluginInit (const clap_plugin* plugin)
     p.hostParams = static_cast<const clap_host_params*> (p.host->get_extension (p.host, CLAP_EXT_PARAMS));
 #if MACHINE_SCREEN
     p.screenHost = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
+#elif MACHINE_SP16
+    initPanel (p);
 #endif
     for (uint32_t i = 0; i < paramCount; ++i)
     {
@@ -787,6 +952,9 @@ bool pluginActivate (const clap_plugin* plugin, double rate, uint32_t, uint32_t 
     auto& p = of (plugin);
     if (! (rate > 0.0) || ! std::isfinite (rate)) return false; // the engine divides by the rate throughout
     p.engine.prepare (rate, maxFrames);
+#if MACHINE_SP16
+    clearScope (p);
+#endif
     p.active = true;
     return true;
 }
@@ -794,7 +962,15 @@ bool pluginActivate (const clap_plugin* plugin, double rate, uint32_t, uint32_t 
 void pluginDeactivate (const clap_plugin* plugin) { of (plugin).active = false; }
 bool pluginStart (const clap_plugin*) { return true; }
 void pluginStop (const clap_plugin*) {}
-void pluginReset (const clap_plugin* plugin) { of (plugin).engine.reset(); }
+void pluginReset (const clap_plugin* plugin)
+{
+    auto& p = of (plugin);
+    p.engine.reset();
+#if MACHINE_SP16
+    clearScope (p);
+    redraw (p);
+#endif
+}
 
 // Denormals: flushed to zero for the block (filters and envelopes decay into them), the FPU as it was after.
 struct FlushDenormals
@@ -803,6 +979,10 @@ struct FlushDenormals
     uint64_t saved;
     FlushDenormals() { asm volatile ("mrs %0, fpcr" : "=r"(saved)); asm volatile ("msr fpcr, %0" ::"r"(saved | (1ull << 24))); }
     ~FlushDenormals() { asm volatile ("msr fpcr, %0" ::"r"(saved)); }
+#elif defined(__arm__) && defined(__VFP_FP__)
+    uint32_t saved;
+    FlushDenormals() { asm volatile ("vmrs %0, fpscr" : "=r"(saved)); asm volatile ("vmsr fpscr, %0" ::"r"(saved | (1u << 24))); }
+    ~FlushDenormals() { asm volatile ("vmsr fpscr, %0" ::"r"(saved)); }
 #elif defined(__SSE__)
     unsigned saved;
     FlushDenormals() { saved = __builtin_ia32_stmxcsr(); __builtin_ia32_ldmxcsr (saved | 0x8040); }
@@ -825,27 +1005,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
 
     p.resetThisBlock = false;
     p.lastFrame = frames > 0 ? frames - 1 : 0;
-    // Values the main thread changed (a state or preset loaded, a flush, the page's edit): taken as one set, the
-    // machine first. A set still being written waits for the next block.
-    if (p.mainChanged.exchange (false, std::memory_order_acq_rel))
-    {
-        const uint32_t seq = p.mainSeq.load (std::memory_order_acquire);
-        float set[paramCount];
-        for (uint32_t i = 0; i < paramCount; ++i) set[i] = p.values[i].load (std::memory_order_relaxed);
-        std::atomic_thread_fence (std::memory_order_acquire);
-        if ((seq & 1) != 0 || p.mainSeq.load (std::memory_order_relaxed) != seq)
-            p.mainChanged.store (true, std::memory_order_relaxed);
-        else
-        {
-            const int machineRow = paramIndex (ParamId::machine);
-            for (int pass = 0; pass < 2; ++pass)
-                for (uint32_t i = 0; i < paramCount; ++i)
-                {
-                    if ((pass == 0) != ((int) i == machineRow)) continue;
-                    if (set[i] != p.applied[i]) p.applied[i] = set[i], p.engine.set (paramAt (i).id, set[i]);
-                }
-        }
-    }
+    takeMain (p);
 
     const auto* in = process->in_events;
     const uint32_t count = in != nullptr ? in->size (in) : 0;
@@ -887,6 +1047,9 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
             p.screenHost->redraw (p.host, 0);
         }
     }
+#elif MACHINE_SP16
+    meterPanel (p, left, right, frames, heard);
+    sendPanel (p, process->out_events, p.lastFrame);
 #else
     (void) heard;
 #endif
@@ -904,6 +1067,11 @@ const void* pluginExtension (const clap_plugin*, const char* id)
     if (std::strcmp (id, CLAP_EXT_PRESET_LOAD) == 0 || std::strcmp (id, CLAP_EXT_PRESET_LOAD_COMPAT) == 0) return &presetExtension;
 #if MACHINE_SCREEN
     if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0) return &screenExtension;
+#elif MACHINE_SP16
+    if (std::strcmp (id, SIXTEEN_EXT_SCREEN) == 0) return &screen2;
+    if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &screen1;
+    if (std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS) == 0 || std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS_COMPAT) == 0)
+        return &remotes;
 #endif
     return nullptr;
 }

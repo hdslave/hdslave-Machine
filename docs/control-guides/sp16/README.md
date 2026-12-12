@@ -1,0 +1,104 @@
+# Machine for SP-16
+
+**0.2.1-sp16.4** · 18 engines · 36 presets · 8 kit slots
+
+## Play your first sound
+
+1. Unzip the package at the root of your USB drive. Keep one copy of `Plugins/Machine.clap`. The guide and licences go in `PluginDocs/hdslave Machine-docs/`.
+2. In DriftOS, select **hdslave Machine** on an instrument track and open the editor.
+3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. Use the host preset browser to switch sounds.
+
+![FM Tone with Algorithm selected and six numbered knobs](fm.png)
+
+Tap the **machine name** in the upper left to change engines. You can also press the selector to open the list, turn to browse and press to confirm. The **cyan check** marks the current choice. The **lime outline** follows the selector. Tap **Back** to cancel.
+
+![All 18 engines in the machine picker](machines.png)
+
+Changing engines loads that engine’s default voice controls. Your filter, amp and LFO settings stay in place. If you switch to Kit and go straight back to the same engine, Machine restores its voice settings.
+
+## Edit a sound
+
+| To do this | Use this gesture |
+| --- | --- |
+| Select a control | Tap its name. The label turns lime. |
+| Change its value | Drag right or up to increase it, left or down to decrease it. Turn the selector for fine adjustments. |
+| Find the default | Look for the short mark below the slider. |
+| Use a hardware knob | Match its number to the badge beside the control. |
+| Switch knob banks | Tap the active **VOICE**, **SLOT** or **FM ENV** tab again when it shows a bank number. You can also tap a label with double chevrons. |
+| Choose from a list | Tap the value beside a downward triangle. Tap an option to apply it. |
+
+The host controls which knob bank is active and can override a request from Machine.
+
+### Compare FM routings
+
+On **FM Tone**, tap the **Algorithm** value. Read each diagram from top to bottom. Violet operators modulate others. Cyan operators feed the output. The loop on B2 shows feedback.
+
+![Eight FM algorithms and their output paths](algorithms.png)
+
+Try **3** to hear two modulation paths meet at C, then **8** to hear the operators in parallel. **FM ENV** shapes A on bank 1 and B1 and B2 together on bank 2.
+
+### Move two controls together
+
+Drag a diagram marked **XY**. Move right to raise X and up to raise Y. A tap alone leaves both values unchanged. While you drag, the axis names replace the output waveform and activity meters.
+
+![Cutoff on the horizontal axis and resonance on the vertical axis](xy.png)
+
+| Page | X | Y |
+| --- | --- | --- |
+| FM Tone | Feedback | Mix |
+| Terrain | X position | Y position |
+| Other single voices | First control | Second control |
+| FM ENV | A attack | A decay |
+| FILTER | Cutoff | Resonance |
+| AMP | Attack | Release |
+| LFO | Speed | Depth |
+
+### Shape the filter and add movement
+
+On **FILTER**, tap the **Type** value. Low-pass softens the highs, high-pass cuts the lows and band-pass keeps a band around the cutoff.
+
+![Low-pass, high-pass and band-pass shapes](filter-types.png)
+
+On **LFO**, tap the value beside **Wave** to compare shapes. For a gentle sweep, choose **Sine**, set **Target** to **Cutoff** and raise **Depth**. Adjust **Speed** to change how quickly the filter moves.
+
+![Five LFO waveforms](waves.png)
+
+The **Target** list shows what each Data letter controls on the current engine. In Kit the same letter affects every slot that uses it. The filter, amp and LFO are shared across the kit.
+
+![FM Tone maps Data G to Feedback and Data H to Mix](destinations.png)
+
+## Build a kit
+
+Choose **Kit**, open **SLOT** and tap one of the eight cells on the left. Tap **Change slot 4 voice**, for example, to choose from 12 engines for slot 4. A new voice starts with its default settings and keeps the slot’s level and pan. Playing another slot lights its meter without changing the slot you’re editing.
+
+![The 12 voices available for slot 4. The numbers match the main machine list.](slots.png)
+
+![Slot 4 set to Kick with ten controls across two banks](slot-kick.png)
+
+Play MIDI notes **36–43** or **60–67** for slots 1–8. The mapping repeats every eight semitones. A closed hi-hat cuts off an open one.
+
+On **MIX**, drag a vertical fader for level or the horizontal slider below it for pan. Lime shows the selected slot and an underline marks the active control. Knobs 1–3 adjust that slot’s level, pan and voice. Knobs 4–6 adjust cutoff, amp drive and master volume. Tap **SLOT** to edit the selected voice.
+
+![Mixer with slot 2 selected and its level set to 27](mix.png)
+
+## Leave room for peaks
+
+Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output in the DriftOS host test at velocity 127.
+
+| Preset | Played together | VOLUME |
+| --- | --- | ---: |
+| Cowbell | One hit | −3 dB |
+| FM Keys | Three notes | −3 dB |
+| Pulsar Rhythm | Three notes | −9 dB |
+| Pulsar Rhythm | Eight notes | −18 dB |
+| Kit | Eight pads | −13 dB |
+
+The three-note examples use MIDI notes 48, 52 and 55. The eight-note example adds 59, 62, 65, 69 and 72. Other chords and effects can change the peak.
+
+## Perform and save
+
+Melodic engines play up to eight notes. The seven drum engines play one hit at a time. Kick follows note pitch. Leave headroom when stacking notes because Machine has no output limiter.
+
+Press **Stop** to release sustained notes, including those held by the pedal. Press it again to cut the tails.
+
+Save a project or user preset through the host. The saved sound includes the synthesis and mixer settings. The selected field, knob bank and slot are temporary editor choices.

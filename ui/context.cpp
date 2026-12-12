@@ -98,6 +98,27 @@ void axes(Raster &r) {
         r.box(x, 86, 1, 3, muted);
 }
 template <class F> void curve(Raster &r, F sample, Ink color, int span = 61) {
+#if MACHINE_SP16
+    if (r.pitch2x) {
+        // Evaluate the response at every display column before rounding its
+        // height. Steep sections and discontinuous waves keep a connected line.
+        int last = 0;
+        for (int i = 0; i < 204; ++i) {
+            int y = 174 * 256 - position(sample(i / 203.f), 512 * span);
+            int lo = std::min(i ? last : y, y), hi = std::max(last, y) + 512;
+            for (int j = lo / 256; j * 256 < hi; ++j) {
+                const int x = 14 + i;
+                if (j < 2 * r.firstRow || j >= r.h * 2 || x < 2 * r.left || x >= 2 * r.right)
+                    continue;
+                const int coverage = std::min(hi, (j + 1) * 256) - std::max(lo, j * 256);
+                Ink &pixel = r.buf[j * r.pitch2x + x];
+                pixel = coverage == 256 ? color : mix(pixel, color, coverage);
+            }
+            last = y;
+        }
+        return;
+    }
+#endif
     int prev = 0;
     for (int i = 0; i < 102; ++i) {
         int y = 87 - position(sample(i / 101.f), span);

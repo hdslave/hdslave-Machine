@@ -2,26 +2,30 @@
 
 > **Work in progress.**
 
-**An 18-engine multi-machine synthesizer and drum groove voice in the style of Elektron's machines, as a CLAP plug-in for the Akai MPC Sample.**
+**An 18-engine multi-machine synthesizer and drum groove voice in the style of Elektron's machines, as a CLAP plug-in for the Akai MPC Sample, SP-16 and desktop.**
 
 <table>
   <tr>
-    <th width="34%">MPC Sample</th>
-    <th width="66%">macOS and Windows · CLAP</th>
+    <th width="22%">MPC Sample</th>
+    <th width="43%">SP-16 · CLAP</th>
+    <th width="35%">macOS and Windows · CLAP</th>
   </tr>
   <tr>
     <td align="center"><a href="docs/machine-screen.webp"><img src="docs/machine-screen.webp" alt="Machine custom raised-banner interface running in hdslaveOS"></a></td>
+    <td align="center"><a href="docs/control-guides/sp16/README.md"><img src="docs/control-guides/sp16/fm.png" alt="Machine FM operator diagram and eight touch controls on the SP-16"></a></td>
     <td align="center"><a href="mac-clap/assets/desktop-preview.webp"><img src="mac-clap/assets/desktop-preview.webp" alt="Machine voice controls and oscilloscope during playback"></a></td>
   </tr>
 </table>
 
+**Downloads** · [SP-16 0.2.1-sp16.4](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.1-sp16.4/Machine-0.2.1-sp16.4-SP-16.zip) · [MPC Sample 0.2.1](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.1/hdslave-Machine-MPC-Sample-v0.2.1.zip)
+
 ## Annotated control guides
 
-[MPC Sample](docs/control-guides/mpc/README.md)
+[MPC Sample](docs/control-guides/mpc/README.md) · [SP-16](docs/control-guides/sp16/README.md)
 
 [![Machine on MPC Sample with callouts for its controls](docs/control-guides/mpc/overview.webp)](docs/control-guides/mpc/README.md)
 
-> **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). Releases in this repo stay MPC Sample-only for now while the desktop builds are being finalized.
+> **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). For the SP-16 version see [the build and touchscreen guide](#sp-16).
 
 Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.1). Switch between 18 distinct synthesis and percussion engines on the fly:
 
@@ -32,6 +36,44 @@ Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melo
 - **KICK:** a resonator kick in the style of Korg's volca kick, with all ten of its controls.
 
 Every machine runs through a shared voice section — filter with its own envelope, drive, amp envelope, and a routable LFO targeting pitch, filter, level, or any Data knob. Machine renders its raised-banner screen and live visualizers through `melodee.screen/1` on Melodee 0.7 and hdslaveOS builds based on it. Hosts without the extension can use the standard CLAP parameters.
+
+## SP-16
+
+**0.2.1-sp16.4** uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+
+[![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
+
+This version shares the MPC synthesis engine, 139 parameters, state and 36 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 31 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+
+On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
+
+Build with the SP-16 GCC 11 softfp toolchain and its glibc 2.13 sysroot. From the repository root, with a checkout of sp16plugins beside this repository and its checker built for ARM in `build-unit/`, run
+
+```sh
+docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
+    --ulimit stack=268435456 sp16-toolchain:gcc11-egl sh -ec '
+    make -j2 sp16-test
+    qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
+        --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
+tools/package-sp16.sh ../sp16plugins
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.1-sp16.4-SP-16.zip
+```
+
+`make sp16` builds just the plug-in. The ZIP installs it as `Plugins/Machine.clap`. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
+
+The SP-16 header and pickers use the original masters from `assets/explore`. Each engine has a 156 × 52 print and three proportional emblems sized for the header, machine picker and slot picker. Graph lines are drawn directly at display resolution. The checked-in artwork needs no runtime image decoder.
+
+To regenerate `src/sp16_art.h` after a change to a master, build the asset compiler on a development machine with C++17, pkg-config and libpng.
+
+```sh
+mkdir -p build
+c++ -std=c++17 -O2 tools/sp16-art.cpp $(pkg-config --cflags --libs libpng) -o build/sp16-art
+build/sp16-art > build/sp16_art.h && mv build/sp16_art.h src/sp16_art.h
+```
+
+With 64 frames at 44.1 kHz under Cortex-A9 QEMU, holding eight busy FM voices averaged 282,524 ARM instructions per audio callback with the panel closed and 283,334 with it open. Repeatedly replacing the chord with the panel open peaked at 695,141 instructions in the test passage. These counts measure relative work. Hardware timing remains unverified.
+
+The ARM audio reference in `tests/fingerprint-sp16.txt` uses the 101 existing scenarios with the engine at `1e5cfb1`, the ARMv7 flush-to-zero guard and no screen (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`). The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
 
 ## Donate
 
@@ -224,10 +266,7 @@ Cowbell, FM Tom, Ground Sine, Kit, Terrain Drone, Terrain Bass, Phase Lead, Phas
 Gong, Pluck Harp, Pluck Bass, Gendy Insects, Gendy Buzz, Pulsar Rhythm, Pulsar Formant, Drawbar Organ, Full Organ,
 Resonator Kick, Boom Kick, Kit Explorer (KICK, the new machines and the drums in one kit).
 
-**Levels:** a drum hit peaks under full scale. A three-note chord peaks at up to about +2.5 dBFS, like the default FM
-patch; Melodee's centre pan takes 3 dB off a track. Gong, Acid FM, Phase Acid, Full Organ, Pulsar Formant and Gendy
-Buzz set VOLUME below 0 dB to stay there. There is no limiter by design: eight held FM voices at once peak at about
-+9.8 dBFS (measured by the host tests), so full eight-note chords rely on the track's and master's headroom.
+**Output levels.** The instrument has no limiter. On SP-16 at full velocity, the default FM triad reached +2.6 dBFS. The Cowbell preset reached +1.6 dBFS on one hit, and Pulsar Rhythm reached +7.4 dBFS on the same triad. Leave headroom before the mixer and effects. See the [SP-16 volume settings](docs/control-guides/sp16/README.md#leave-room-for-peaks) for tested starting points.
 
 ## The screen
 

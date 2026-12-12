@@ -69,3 +69,27 @@ bench: $(OUT)/bench
 
 clean:
 	rm -rf $(OUT)
+
+# SP-16 build. The device draws the touch panel and shares the engine, row model and voice plots.
+SP16_CXX ?= arm-linux-gnueabi-g++
+SP16_OPT := -O3 -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -ffp-contract=fast -fno-math-errno -fno-trapping-math
+SP16_FLAGS := $(subst $(OPT),$(SP16_OPT),$(CXXFLAGS)) -DMACHINE_SP16=1 -Iui -Ithird_party/sp16plugins
+SP16_HEADERS := $(HEADERS) $(wildcard ui/*.h third_party/sp16plugins/sixteen/*.h) Makefile
+SP16_TEST := -std=c++17 -O2 $(WARN) -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc -static-libgcc -static-libstdc++
+SP16_RUN ?= qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot
+.PHONY: sp16 sp16-test
+sp16: $(OUT)/Machine-sp16.clap
+
+$(OUT)/Machine-sp16.clap: $(SOURCES) ui/context.cpp $(SP16_HEADERS) src/exports.map
+	@mkdir -p $(@D)
+	$(SP16_CXX) $(SP16_FLAGS) $(SOURCES) ui/context.cpp $(LDFLAGS) -o $@
+
+$(OUT)/sp16/%: tests/%.cpp $(wildcard tests/*.h) $(SP16_HEADERS)
+	@mkdir -p $(@D)
+	$(SP16_CXX) $(SP16_TEST) $< -ldl -o $@
+
+sp16-test: sp16 $(OUT)/sp16/panel $(OUT)/sp16/host $(OUT)/sp16/fingerprint
+	sp16-check-glibc $(OUT)/Machine-sp16.clap
+	$(SP16_RUN) $(OUT)/sp16/panel $(OUT)/Machine-sp16.clap $(OUT)/sp16
+	$(SP16_RUN) $(OUT)/sp16/host $(OUT)/Machine-sp16.clap $(OUT)/sp16
+	$(SP16_RUN) $(OUT)/sp16/fingerprint $(OUT)/Machine-sp16.clap tests/fingerprint-sp16.txt

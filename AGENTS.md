@@ -19,6 +19,9 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
 - `tools/bench.sh` counts the instructions of a 128-frame block with callgrind. A block is about 4.8 M cycles on one of the MPC's Cortex-A55 cores.
 - Check the build's own exit code: `./build.sh | grep …` hides a failure.
 
+- SP-16 builds use `make sp16` or `make sp16-test` in the SP-16 GCC 11 toolchain. See the README for conformance and packaging. The output is `build/Machine-sp16.clap`. The screen code is in `src/sp16*.h`, sharing the MPC row model, diagrams and artwork. The two builds use separate fingerprint files. Preserve both.
+- Run `tests/panel.cpp` through `make sp16-test` for SP-16 touch, encoder and redraw coverage. The screen check in `tests/host.cpp` targets Melodee.
+
 ## Rules
 
 - **Fixed for saved projects.** Parameter ids, preset keys and choice orders never change once released, because saved projects and presets refer to them.

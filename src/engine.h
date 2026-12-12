@@ -122,6 +122,19 @@ struct Voice
     uint8_t cacheKind = 255;
 };
 
+#if MACHINE_SP16
+// One note port. The host may pass a MIDI channel through and may give
+// overlapping strikes of the same pitch independent CLAP note IDs.
+struct NoteAddress
+{
+    int32_t id;
+    int16_t channel;
+    constexpr NoteAddress (int32_t n = -1, int16_t ch = -1) : id (n), channel (ch) {}
+};
+#else
+using NoteAddress = int32_t;
+#endif
+
 class Engine
 {
 public:
@@ -161,10 +174,15 @@ public:
         lfoPhase = 0;
         subLeft = 0;
         lfoHeld = 0.0f;
+#if MACHINE_SP16
+        // A frame-zero strike reads these before control() runs.
+        dataDestNow = 99;
+        dataOffsetNow = 0.0f;
+#endif
         bendSemis = 0.0f;
         wheel = 0.0f;
         pedalDown = legatoPedal = false;
-        portamentoFrom = -1;
+        for (auto& key : portamentoFrom) key = -1;
         for (auto& m : meters)
             m.store (0.0f, std::memory_order_relaxed);
     }
@@ -187,7 +205,7 @@ public:
     uint8_t machineKind() const { return (uint8_t) std::min<int> ((int) v[ParamId::machine], kindCount - 1); }
     uint8_t slotKind (uint32_t slot) const { return slotKinds[std::min<int> ((int) v[kitId (slot & 7, ParamId::kitMachine)], slotKindCount - 1)]; }
 
-    void noteOn (int key, float vel, int32_t noteId = -1)
+    void noteOn (int key, float vel, NoteAddress noteId = -1)
     {
         if (key < 0 || key > 127) return;
         vel = vel < 0.0f ? 0.0f : vel > 1.0f ? 1.0f : vel;
@@ -195,8 +213,9 @@ public:
         // The key it plays (playKey: KIT's pad in any bank, else the key itself): from here on a key is that one,
         // so its note-off, a choke, a re-press from another bank and CC 84 naming it all meet the same voices.
         key = playKey (kind, key);
-        const int slideFrom = portamentoFrom < 0 ? -1 : playKey (kind, portamentoFrom); // CC 84's, spent on this note
-        portamentoFrom = -1;
+        int& pending = portamentoFrom[slideChannel (noteId)];
+        const int slideFrom = pending < 0 ? -1 : playKey (kind, pending);
+        pending = -1;
         if (kind == kit)
         {
             const int slot = key - kitFirstKey;
@@ -255,24 +274,34 @@ public:
             start (pick(), kind, -1, key, vel, noteId);
             return;
         }
-        // A slide or tie (CC 84 named the held key): its voices go on to this key with no new attack -- instantly
-        // while the legato pedal (CC 68) is down, else gliding over about 60 ms. The named key's own note-off
-        // arrives after this note-on and finds no voice on it, as a slide needs.
+        // A slide or tie moves the source without a fresh attack. CC 84 has
+        // no note ID, so on the SP-16 it selects only the newest matching key.
         if (slideFrom >= 0)
         {
-            bool slid = false;
             const float target = 440.0f * std::exp2 (((float) key - 69.0f) / 12.0f);
+            auto move = [&] (Voice& voice) {
+                voice.key = key;
+                noteIds[&voice - voices] = noteId;
+                voice.sustained = false;
+                if (legatoPedal) voice.noteHz = target, voice.glideHz = 0.0f;
+                else voice.glideHz = target;
+            };
+            Voice* source = nullptr;
             for (auto& voice : voices)
-                if (voice.on && ! voice.released && ! voice.choking && voice.slot < 0 && voice.key == slideFrom)
+                if (voice.on && ! voice.released && ! voice.choking && voice.slot < 0 && voice.key == slideFrom
+                    && sameChannel (voice, noteId))
                 {
-                    voice.key = key;
-                    noteIds[&voice - voices] = noteId;
-                    voice.sustained = false;
-                    if (legatoPedal) voice.noteHz = target, voice.glideHz = 0.0f;
-                    else voice.glideHz = target;
-                    slid = true;
+#if MACHINE_SP16
+                    if (!source || voice.order > source->order) source = &voice;
+#else
+                    move (voice);
+                    source = &voice;
+#endif
                 }
-            if (slid) return;
+#if MACHINE_SP16
+            if (source) move (*source);
+#endif
+            if (source) return;
         }
         // The key twice on one frame (Melodee gives every MIDI event of a block frame 0): the louder hit alone
         // plays, a tie to the later, as on the drums. A quieter later hit never sounds; a louder one takes the
@@ -283,16 +312,17 @@ public:
         bool loses = false;
         for (auto& voice : voices)
             if (voice.on && ! voice.choking && ! voice.released && voice.slot < 0 && voice.key == key && struckThisBlock (voice)
-                && rawVelocity (voice) > vel)
+                && sameNote (voice, noteId, true) && rawVelocity (voice) > vel)
                 loses = true;
         if (loses) return;
         for (auto& voice : voices)
-            if (voice.on && ! voice.choking && voice.slot < 0 && voice.key == key && struckThisBlock (voice)) voice.on = false;
+            if (voice.on && ! voice.choking && voice.slot < 0 && voice.key == key && struckThisBlock (voice)
+                && sameNote (voice, noteId, true)) voice.on = false;
         // The key again while it still sounds (Melodee moves a pending note-off past the key's new note-on, so none
         // comes between): the note it was playing is let go as its note-off would let it go, never left held under
         // the new one (two of a held tone on one pitch would comb, piling up with each repeat). The pedal does not
         // hold this one: the key was struck again.
-        releaseKey (key, -1, true);
+        releaseKey (key, noteId, true);
         uint32_t sounding = 0;
         for (auto& voice : voices)
             sounding += voice.on && ! voice.choking;
@@ -310,7 +340,7 @@ public:
 
     // The key's notes let go; with a note id (>= 0) only that note, where its voice has an id of its own. While
     // the sustain pedal is down they sound on instead, until it lifts.
-    void noteOff (int key, int32_t noteId = -1) { releaseKey (playKey (machineKind(), key), noteId, false); }
+    void noteOff (int key, NoteAddress noteId = -1) { releaseKey (key < 0 ? -1 : playKey (machineKind(), key), noteId, false); }
 
     // Every note let go at once, the pedal's held ones too (CC 123); the pedal itself stays as it is.
     void releaseAllNotes()
@@ -330,20 +360,20 @@ public:
         if (! down) releaseSustained();
     }
     void legato (bool on) { legatoPedal = on; }
-    void portamento (int fromKey) { portamentoFrom = fromKey; }
+    void portamento (int fromKey, NoteAddress note) { portamentoFrom[slideChannel (note)] = fromKey; }
     // CC 121: the bend and wheel back to rest, the pedals up (their notes let go), no slide pending.
     void resetControllers()
     {
         bendSemis = 0.0f;
         wheel = 0.0f;
         legatoPedal = false;
-        portamentoFrom = -1;
+        for (auto& key : portamentoFrom) key = -1;
         pedalDown = false;
         releaseSustained();
     }
 
     // A choke: the voices of `key` (all of them for -1) gone at once; with a note id, as noteOff.
-    void chokeKey (int key, int32_t noteId = -1)
+    void chokeKey (int key, NoteAddress noteId = -1)
     {
         if (key >= 0) key = playKey (machineKind(), key);
         for (auto& voice : voices)
@@ -416,7 +446,14 @@ private:
     dsp::Noise lfoNoise;
     float bendSemis = 0.0f, wheel = 0.0f;
     bool pedalDown = false, legatoPedal = false; // CC 64 and CC 68
-    int portamentoFrom = -1;                      // CC 84's key, for the next pitched note
+    // CC 84 names the source key for the next strike on its channel.
+#if MACHINE_SP16
+    int portamentoFrom[16];
+    static unsigned slideChannel (NoteAddress note) { return unsigned (note.channel) & 15u; }
+#else
+    int portamentoFrom[1];
+    static unsigned slideChannel (NoteAddress) { return 0; }
+#endif
     float slideCoef = 1.0f;                       // a slide's glide a sub-block (prepare() sets it from the rate)
     float scratch[sub] {};
     // PLUCK's strings, one a voice, long enough for about 12 Hz at the rate in use (a power of two, made when the
@@ -444,7 +481,7 @@ private:
     float cutoffBase = 0.0f, volumeBase = 1.0f;
     // Each voice's note id from the host (-1: none given), set as it starts. Kept here rather than in Voice, whose
     // layout (and the render loop's code over it) stays as it was.
-    int32_t noteIds[voiceCount] {};
+    NoteAddress noteIds[voiceCount] {};
     // Each voice let go before it had played a sample (letGo): it releases where the 32-frame step it started in ends.
     bool releaseDue[voiceCount] {};
 
@@ -463,11 +500,27 @@ private:
         return *pick;
     }
 
-    // CLAP's matching: an id of -1 (Melodee sends no other) is any note; a voice started without one answers to any.
-    bool sameNote (const Voice& voice, int32_t noteId) const
+    bool sameChannel (const Voice& voice, NoteAddress note) const
     {
-        const int32_t own = noteIds[&voice - voices];
-        return noteId < 0 || own < 0 || own == noteId;
+#if MACHINE_SP16
+        return note.channel < 0 || noteIds[&voice - voices].channel == note.channel;
+#else
+        (void) voice;
+        (void) note;
+        return true;
+#endif
+    }
+
+    bool sameNote (const Voice& voice, NoteAddress note, bool retrigger = false) const
+    {
+        const auto own = noteIds[&voice - voices];
+#if MACHINE_SP16
+        // A restrike also releases the previous pedal-held voice, while
+        // independently held IDs keep sounding. Anonymous offs match all IDs.
+        return sameChannel (voice, note) && (own.id == note.id || (retrigger ? voice.sustained : note.id < 0));
+#else
+        return retrigger || note < 0 || own < 0 || own == note;
+#endif
     }
 
     // A voice whose amp hears note-off: the tonal machines, and the struck ones on their own (in KIT they ring
@@ -480,11 +533,11 @@ private:
     // past the block's end); the block it was struck in tells them apart.
     bool struckThisBlock (const Voice& voice) const { return voice.fresh && voice.block == blockNow; }
 
-    void releaseKey (int key, int32_t noteId, bool force)
+    void releaseKey (int key, NoteAddress noteId, bool force)
     {
         for (auto& voice : voices)
         {
-            if (! voice.on || voice.key != key || ! sameNote (voice, noteId)) continue;
+            if (! voice.on || (key >= 0 && voice.key != key) || ! sameNote (voice, noteId, force)) continue;
             if (! voice.released)
             {
                 voice.released = true;
@@ -549,7 +602,7 @@ private:
         voice.chokeStep = voice.choke / std::max (1.0f, chokeSeconds * rate);
     }
 
-    void start (Voice& voice, uint8_t kind, int8_t slot, int key, float vel, int32_t noteId)
+    void start (Voice& voice, uint8_t kind, int8_t slot, int key, float vel, NoteAddress noteId)
     {
         const uint32_t seed = voice.noise.s ^ (uint32_t) (started * 2654435761u) ^ (uint32_t) key;
         voice = Voice {};
