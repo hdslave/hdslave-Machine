@@ -26,11 +26,12 @@ def workloads():
     return cases
 
 
-def build(directory):
+def build(directory, retrigger=False):
     runner = directory / 'run'
     plugin = directory / 'cache.so'
     subprocess.run(['arm-linux-gnueabi-g++', '-std=c++17', '-O2', '-march=armv7-a', '-marm', '-no-pie',
                     '-Wall', '-Wextra', '-Werror', '-Isrc', '-Ithird_party/sp16plugins', '-Ithird_party/clap/include',
+                    *(['-DBENCH_RETRIGGER'] if retrigger else []),
                     'tests/bench-sp16.cpp', '-static-libgcc', '-static-libstdc++', '-ldl', '-o', runner], check=True)
     subprocess.run(['cc', '-O3', '-fPIC', '-shared', '-I' + os.getenv('QEMU_PLUGIN_INCLUDE', 'build'),
                     'tools/qemu-callback-cache.c', '-o', plugin], check=True)
@@ -52,12 +53,17 @@ def measure(command, mode, padding):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--retrigger', action='store_true', help='Measure drum and KIT attacks separately')
     parser.add_argument('reference', type=Path)
     parser.add_argument('candidate', type=Path)
     cases = workloads()
     parser.add_argument('modes', nargs='*', type=int, help='Optional numeric workload subset')
     args = parser.parse_args()
+    if args.retrigger:
+        cases = {i: cases[i] + ' retrigger' for i in (1, 2, 3, 4, 5, 6, 7, 8, 17)}
     modes = args.modes or sorted(cases)
+    if not set(modes) <= cases.keys():
+        parser.error('Unknown workload. Valid modes are ' + ', '.join(map(str, sorted(cases))))
     writer = csv.writer(sys.stdout, lineterminator='\n')
     writer.writerow(['mode', 'case', 'layout', 'build', 'block', 'instructions', 'l1d', 'l1i', 'lines_at_128', 'audio_hash'])
     reference = {}
@@ -65,7 +71,7 @@ def main():
     totals = {}
     slower = 0
     with tempfile.TemporaryDirectory(dir='build') as tmp:
-        command = build(Path(tmp))
+        command = build(Path(tmp), args.retrigger)
         for name, path in [('reference', args.reference), ('candidate', args.candidate)]:
             # Always the same guest path and arguments, even for long input filenames.
             shutil.copyfile(path, command[-1])

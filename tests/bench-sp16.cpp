@@ -35,6 +35,12 @@ int main (int argc, char** argv)
     assert (p->activate (p, 44100, 1, 128) && p->start_processing (p));
     double level = c.value (id::volume);
     int keys = mode == 18 || mode == 33 ? 0 : mode == 19 ? 3 : 8;
+#ifdef BENCH_RETRIGGER
+    // Short initial hits such as the closed hi-hat can die before the
+    // measurement window. Strike again after warmup in the drum suite.
+    assert (machine::drum (kind) || kind == machine::kit);
+    if (kind != machine::kit) keys = 1;
+#endif
     const int intervals[] = {0, 4, 7, 11, 14, 17, 21, 24};
     auto chord = [&] (int root, int t, int off) {
         for (int j = 0; j < keys; j++)
@@ -79,6 +85,9 @@ int main (int argc, char** argv)
         }
         if (b == 128)
         {
+#ifdef BENCH_RETRIGGER
+            chord (48, 0, 8);
+#endif
             if (replace)
             {
                 chord (50, mode == 24 || mode == 48 ? 7 : 0, 8);
@@ -109,6 +118,10 @@ int main (int argc, char** argv)
         auto rc = p->process (p, &a.block);
         if (b >= 48) bench_end ();
         assert (rc != CLAP_PROCESS_ERROR);
+#ifdef BENCH_RETRIGGER
+        if (b == 128)
+            assert (std::any_of (a.left, a.left + a.block.frames_count, [] (float x) { return x != 0.f; }));
+#endif
         a.check ();
     }
     printf ("result mode=%d hash=%016llx peak=%.8f redraws=%u\n", mode, (unsigned long long)a.hash, a.peak, redraws);

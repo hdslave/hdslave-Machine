@@ -65,12 +65,18 @@ int main (int argc, char** argv)
         // All factory presets, then four passes switching machines with voices still ringing.
         for (unsigned program = 0; program < machine::presetCount + 4 * machine::kindCount; ++program)
         {
-            const unsigned m = program % machine::kindCount;
+            unsigned m;
             if (program < machine::presetCount)
             {
                 ref.preset (machine::presetTable[program].key);
                 test.preset (machine::presetTable[program].key);
+                // Multiple presets can select the same engine.
+                const double kind = ref.value (id::machine);
+                assert (kind == test.value (id::machine) && kind >= 0 && kind < machine::kindCount);
+                m = static_cast<unsigned> (kind);
             }
+            else
+                m = (program - machine::presetCount) % machine::kindCount;
             // Long PLUCK runs exercise delay wrap, pitch changes and stolen strings.
             for (unsigned i = 0; i < (m == machine::pluck ? 240u : 45u); ++i)
             {
