@@ -37,7 +37,7 @@ void meterPanel (Plugin& p, const float* left, const float* right, unsigned fram
         if (a.playing) clearScope (p);
         return;
     }
-    const bool sounding = p.engine.voicesOn() > 0;
+    const bool sounding = p.engine.sounding();
     const bool edge = sounding != a.playing;
     a.playing = sounding;
     if (sounding || edge || heard)

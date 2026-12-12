@@ -39,7 +39,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.1-sp16.5** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.1-sp16.6** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
@@ -56,7 +56,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.1-sp16.5-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.1-sp16.6-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The ZIP installs it as `Plugins/Machine.clap`. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -71,7 +71,9 @@ c++ -std=c++17 -O2 tools/sp16-art.cpp $(pkg-config --cflags --libs libpng) -o bu
 build/sp16-art > build/sp16_art.h && mv build/sp16_art.h src/sp16_art.h
 ```
 
-In [65 Cortex-A9 QEMU workloads](docs/sp16-performance.md), this build used 39.1% fewer guest instructions than SP-16 0.2.1-sp16.4. Modeled L1 data misses fell 15.2% and instruction misses fell 92.9% overall. At 44.1 kHz with 64 frames per callback, eight busy FM voices averaged 149,960 instructions with the panel closed and 150,768 with it open. Repeated chord replacements with the panel open peaked at 357,623, down from 695,134. The report includes the cases where cache misses rose and instructions for comparing two builds.
+Across [65 Cortex-A9 QEMU workloads](docs/sp16-performance.md), this pass used 11.36% fewer ARM instructions than 0.2.1-sp16.5. Modeled L1 data and instruction misses fell 27.96% and 2.90% respectively. Eight busy FM voices at 44.1 kHz averaged 138,248 instructions per 64-frame callback with the panel closed and 139,010 with it open. Repeated chord replacements with the panel open peaked at 334,905. The report includes separate measurements for drum attacks and the cases where cache misses rose.
+
+The shared engine accepts host sample rates from 8 through 768 kHz. Activation rejects rates outside that range before allocating the PLUCK strings. The SP-16 runs at 44.1 kHz.
 
 The ARM audio reference in `tests/fingerprint-sp16.txt` uses the 101 existing scenarios with the engine at `1e5cfb1`, the ARMv7 flush-to-zero guard and no screen (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`). The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
 
@@ -335,40 +337,29 @@ It also writes demo renders to `build/demo/`.
 **`tests/fingerprint.cpp`** hashes every output sample of 101 fixed scenarios against `tests/fingerprint.txt`. Work
 meant to keep the sound must leave them as they are; `make fingerprint-update` records a meant change.
 
-**Cost** in instructions a block on the MPC's Cortex-A55 (callgrind, 128 frames at 48 kHz):
+**MPC build cost** from `tools/bench.sh` using Callgrind over four seconds per patch at 48 kHz. The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.
 
-| Patch | Instructions a block | Share of one core |
-|---|---|---|
-| Eight held FM voices with everything busy | 210,000 | about 4.4% |
-| An FM chord struck again each second, releasing the last | 87,000 | about 1.8% |
-| A busy KIT groove | 45,000 | about 0.9% |
-| Silence | 3,000 | about 0.06% |
-
-With eight voices each (the filter on), the second barrage runs from 2.4% to 3.6% of a core:
-
-| Machine | Share of one core |
-|---|---|
-| GENDY | 2.4% |
-| PULSAR | 2.6% |
-| TERRAIN | 2.9% |
-| ORGAN | 3.0% |
-| VOX | 3.1% |
-| PLUCK | 3.2% |
-| PHASE | 3.3% |
-| MODAL | 3.6% |
-
-KICK hitting every sixteenth takes 0.55%.
+| Patch | Instructions per 128 frames | Estimated core share |
+|---|---:|---:|
+| Eight held FM voices with filter, LFO and drive | 193,988 | 4.04% |
+| FM Keys triad struck once per second | 82,087 | 1.71% |
+| Busy KIT groove | 39,659 | 0.83% |
+| Silence | 3,047 | 0.06% |
+| KICK every sixteenth note | 23,577 | 0.49% |
+| GENDY with eight voices | 100,576 | 2.10% |
+| PULSAR with eight voices | 111,364 | 2.32% |
+| TERRAIN with eight voices | 124,203 | 2.59% |
+| ORGAN with eight voices | 122,682 | 2.56% |
+| VOX with eight voices | 133,351 | 2.78% |
+| PLUCK with eight voices | 139,290 | 2.90% |
+| PHASE with eight voices | 143,267 | 2.98% |
+| MODAL with eight voices | 156,502 | 3.26% |
 
 The page costs the audio thread nothing but a 128-sample copy a block. On the screen thread, a full repaint is about
 390,000 instructions (TERRAIN's surface about 480,000), so 0.2–0.3 ms on the MPC. The plug-in asks for at most 30
 paints a second, and only while something moves; most of them redraw just the meters and the scope.
 
-Data values, the shared section's coefficients, FM TONE's steps and MODAL's modes (only their tuning follows a pitch
-LFO) are worked out again only when what they come from changes. Cut into 1-frame host blocks (`build/bench flood`,
-ORGAN's eight held voices, callgrind per 128 samples), the same sound takes 559,826 instructions (about 11.7% of a
-core) against 137,179 in 128-frame blocks, so per-fragment work dominates there; without the per-voice coefficient
-cache it measured 730,542. The cache removes about a quarter in that shape, against about 3.6% in steady blocks
-(142,353 to 137,179).
+The engine reuses Data values, shared coefficients, FM tuning and MODAL resonator shapes when their inputs hold. In an earlier ORGAN test using one-frame host blocks (`build/bench flood`), the per-voice coefficient cache reduced work from 730,542 to 559,826 instructions per 128 samples. The table above uses normal 128-frame blocks.
 
 ## Install
 

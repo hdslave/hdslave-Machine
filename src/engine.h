@@ -94,7 +94,9 @@ struct VoiceState
     bool fresh = true;        // started since the last sub-block began: its filter is set at once
     bool prime = false;       // its filter back from bypass: started from the signal, not stale values
     bool owns = false; // Choked voices keep their old patch until the fade ends.
-#if !MACHINE_SP16
+#if MACHINE_SP16
+    uint8_t cacheKind = 255; // invalidate the cold coefficients with the live voice state
+#else
     Patch own;
 #endif
     float gainFrom = 0.0f, gainTo = 0.0f, panLFrom = 1.0f, panLTo = 1.0f, panRFrom = 1.0f, panRTo = 1.0f; // per sub-block, ramped
@@ -146,7 +148,9 @@ struct Voice : VoiceState
     float cacheKey[14] {};
     float cacheF[10] {};
     uint32_t cacheI[8] {};
+#if !MACHINE_SP16
     uint8_t cacheKind = 255;
+#endif
 };
 
 #if MACHINE_SP16
@@ -186,7 +190,7 @@ public:
         for (int i = 0; i < 12; ++i) modalStrikeRef += modalStrike (i, pos, tilt);
         lineLength = 1024;
         while ((float) lineLength < rate / 11.5f) lineLength *= 2;
-        lineStore.assign ((size_t) lineLength * voiceCount, 0.0f);
+        lineStore.assign ((size_t) lineStride () * voiceCount, 0.0f);
         sharedDirty = true;
 #if MACHINE_SP16
         lfoFor = -1.0f;
@@ -207,6 +211,7 @@ public:
         subLeft = 0;
         lfoHeld = 0.0f;
 #if MACHINE_SP16
+        mainDirty = true;
         // A frame-zero strike reads these before control() runs.
         dataDestNow = 99;
         dataOffsetNow = 0.0f;
@@ -228,8 +233,9 @@ public:
         if (id == ParamId::machine && (int) before != (int) value)
             allNotesOff();
 #if MACHINE_SP16
-        // These two controls move frequently. Update their bases on the next
-        // control tick without recalculating unrelated envelope coefficients.
+        // The selector and Data A-H are adjacent. Data I and J were added later.
+        if (id <= ParamId::dataH || id == ParamId::dataI || id == ParamId::dataJ) mainDirty = true;
+        // Volume and cutoff move frequently. Leave unrelated envelopes alone.
         if (id == ParamId::filterFreq) cutoffDirty = true;
         else if (id == ParamId::volume) volumeDirty = true;
         else if (id >= ParamId::fmAAttack && id < ParamId::volume) sharedDirty = true;
@@ -355,32 +361,36 @@ public:
                 && sameNote (voice, noteId, true) && rawVelocity (voice) > vel)
                 loses = true;
         if (loses) return;
+        // A winning retrigger replaces same-frame hits and releases older
+        // matches even under sustain. Prefer released notes when stealing,
+        // including any just released by this strike.
+        uint32_t active = 0;
+        Voice* oldest = nullptr;
         for (auto& voice : voices)
-            if (voice.on && ! voice.choking && voice.slot < 0 && voice.key == key && struckThisBlock (voice)
-                && sameNote (voice, noteId, true)) voice.on = false;
-        // The key again while it still sounds (Melodee moves a pending note-off past the key's new note-on, so none
-        // comes between): the note it was playing is let go as its note-off would let it go, never left held under
-        // the new one (two of a held tone on one pitch would comb, piling up with each repeat). The pedal does not
-        // hold this one: the key was struck again.
-        releaseKey (key, noteId, true);
-        uint32_t sounding = 0;
-        for (auto& voice : voices)
-            sounding += voice.on && ! voice.choking;
-        if (sounding >= polyphony) // the oldest released note, else the oldest
         {
-            Voice* oldest = nullptr;
-            for (auto& voice : voices)
-                if (voice.on && ! voice.choking && (oldest == nullptr || (voice.released && ! oldest->released)
-                                                    || (voice.released == oldest->released && voice.order < oldest->order)))
-                    oldest = &voice;
-            if (oldest != nullptr) chokeVoice (*oldest);
+            if (!voice.on) continue;
+            if (voice.key == key && sameNote (voice, noteId, true))
+            {
+                if (!voice.choking && voice.slot < 0 && struckThisBlock (voice))
+                {
+                    voice.on = false;
+                    continue;
+                }
+                releaseVoice (voice, true);
+            }
+            if (voice.choking) continue;
+            ++active;
+            if (oldest == nullptr || (voice.released && !oldest->released)
+                || (voice.released == oldest->released && voice.order < oldest->order))
+                oldest = &voice;
         }
+        if (active >= polyphony) chokeVoice (*oldest);
         start (pick(), kind, -1, key, vel, noteId);
     }
 
     // The key's notes let go; with a note id (>= 0) only that note, where its voice has an id of its own. While
     // the sustain pedal is down they sound on instead, until it lifts.
-    void noteOff (int key, NoteAddress noteId = -1) { releaseKey (key < 0 ? -1 : playKey (machineKind(), key), noteId, false); }
+    void noteOff (int key, NoteAddress noteId = -1) { releaseKey (key < 0 ? -1 : playKey (machineKind(), key), noteId); }
 
     // Every note let go at once, the pedal's held ones too (CC 123); the pedal itself stays as it is.
     void releaseAllNotes()
@@ -478,11 +488,11 @@ public:
     float meter (uint32_t i) const { return i < 8 ? meters[i].load (std::memory_order_relaxed) : 0.0f; }
     uint8_t slotShown() const { return lastSlot.load (std::memory_order_relaxed); }
     uint32_t kitHits() const { return slotHits.load (std::memory_order_relaxed); } // KIT pads played so far
-    uint32_t voicesOn() const
+    bool sounding() const
     {
-        uint32_t n = 0;
-        for (const auto& voice : voices) n += voice.on;
-        return n;
+        for (const auto& voice : voices)
+            if (voice.on) return true;
+        return false;
     }
 
 private:
@@ -525,6 +535,16 @@ private:
     // plug-in is activated, never on the audio thread).
     std::vector<float> lineStore;
     uint32_t lineLength = 4096;
+    uint32_t lineStride () const
+    {
+#if MACHINE_SP16
+        // Equal write positions in power-of-two strings contend for the same
+        // four L1 ways. Offset successive strings without changing the wrap mask.
+        return lineLength + 128;
+#else
+        return lineLength;
+#endif
+    }
     std::atomic<float> meters[8] {};
     std::atomic<uint8_t> lastSlot { 0 };
     std::atomic<uint32_t> slotHits { 0 };
@@ -556,7 +576,7 @@ private:
         dsp::Svf coefficients;
         bool ready = false;
     } filterTuning;
-    bool volumeDirty = false, cutoffDirty = false;
+    bool volumeDirty = false, cutoffDirty = false, mainDirty = true;
     float pitchFor = 0.0f; // pitchRatio starts at exp2(0)
     uint32_t rounding = 0, sharedRounding = 0;
     // Consecutive MODAL strikes can use the same twelve pitch-independent
@@ -626,24 +646,26 @@ private:
     // past the block's end); the block it was struck in tells them apart.
     bool struckThisBlock (const Voice& voice) const { return voice.fresh && voice.block == blockNow; }
 
-    void releaseKey (int key, NoteAddress noteId, bool force)
+    void releaseVoice (Voice& voice, bool force)
+    {
+        if (!voice.released)
+        {
+            voice.released = true;
+            if (!gatedVoice (voice)) return;
+            if (pedalDown && !force) voice.sustained = true;
+            else letGo (voice);
+        }
+        else if (force && voice.sustained)
+        {
+            voice.sustained = false;
+            if (gatedVoice (voice)) letGo (voice);
+        }
+    }
+    void releaseKey (int key, NoteAddress noteId)
     {
         for (auto& voice : voices)
-        {
-            if (! voice.on || (key >= 0 && voice.key != key) || ! sameNote (voice, noteId, force)) continue;
-            if (! voice.released)
-            {
-                voice.released = true;
-                if (! gatedVoice (voice)) continue;
-                if (pedalDown && ! force) voice.sustained = true;
-                else letGo (voice);
-            }
-            else if (force && voice.sustained) // the key struck again: the pedal no longer holds its earlier note
-            {
-                voice.sustained = false;
-                if (gatedVoice (voice)) letGo (voice);
-            }
-        }
+            if (voice.on && (key < 0 || voice.key == key) && sameNote (voice, noteId))
+                releaseVoice (voice, false);
     }
     void releaseSustained()
     {
@@ -702,7 +724,6 @@ private:
         // A new voice reads no saved patch before chokeVoice copies one.
         // Each renderer fills its coefficient cache on a miss (PLUCK on fresh).
         static_cast<VoiceState&> (voice) = VoiceState {};
-        voice.cacheKind = 255;
 #else
         voice = Voice {};
 #endif
@@ -783,6 +804,15 @@ private:
 
     void fillPatch (Patch& patch, uint8_t kind, int slot, uint32_t dataDest, float offset)
     {
+#if MACHINE_SP16
+        // The main patch is shared across a chord. A Data LFO can change a
+        // knob at each tick, so only reuse the whole patch without one.
+        if (slot < 0)
+        {
+            if (!mainDirty && dataDest == 99 && patch.valuesFor == kind) return;
+            mainDirty = dataDest != 99;
+        }
+#endif
         const bool known = patch.valuesFor == kind;
         patch.kind = kind;
         patch.valuesFor = kind;
@@ -838,11 +868,12 @@ private:
         const uint8_t kind = machineKind();
         if (kind == kit)
         {
+            unsigned used = 0;
+            for (const auto& voice : voices)
+                if (voice.on && voice.slot >= 0) used |= 1u << voice.slot;
             for (uint32_t s = 0; s < kitSlots; ++s)
             {
-                bool used = false;
-                for (const auto& voice : voices) used |= voice.on && voice.slot == (int8_t) s;
-                if (! used) continue;
+                if (!(used & (1u << s))) continue;
                 fillPatch (slots[s], slotKind (s), (int) s, dataDest, dataOffset);
                 fillSlotMix (s);
             }
@@ -997,112 +1028,136 @@ private:
         }
         const bool bypass = voice.filterBypass, fading = voice.bypassFade;
         const bool ramping = voice.gainFrom != voice.gainTo || voice.panLFrom != voice.panLTo || voice.panRFrom != voice.panRTo;
-        const float gainStep = (voice.gainTo - voice.gainFrom) * (1.0f / (float) sub);
-        const float panLStep = (voice.panLTo - voice.panLFrom) * (1.0f / (float) sub), panRStep = (voice.panRTo - voice.panRFrom) * (1.0f / (float) sub);
-        float gain = voice.gainTo, panL = voice.panLTo, panR = voice.panRTo;
-        float peak = 0.0f;
-        // The loop's state and coefficients in locals: the stores to left/right could otherwise alias them, and
-        // every one would be loaded and stored again each sample.
-        float filterEnvL = voice.filterEnv, ampL = voice.amp, chokeL = voice.choke;
-        uint8_t filterStageL = voice.filterStage, ampStageL = voice.ampStage;
-        uint32_t holdLeftL = voice.holdLeft;
-        bool primeL = voice.prime;
-        dsp::Svf f = voice.filter;
-        float tailL = voice.tail;
-        const bool choking = voice.choking;
-        const float chokeStep = voice.chokeStep, gainFrom = voice.gainFrom, panLFrom = voice.panLFrom, panRFrom = voice.panRFrom;
-        const float fAtk = filterAttackStep, fDec = filterDecayCoef, aAtk = ampAttackStep, aDec = ampDecayCoef, aRel = ampReleaseCoef;
-        const float dGain = driveGain, dMakeup = driveMakeup;
-        const uint32_t holdFrames = ampHoldFrames;
-        const bool inf = ampInf, drv = driving;
-        const uint8_t fKind = filterKind;
-        for (uint32_t i = 0; i < n; ++i)
+        // Process the filter and drive in place. Only a transition out of
+        // bypass primes the integrators from the first input sample.
+        if (!bypass || fading)
         {
-            // The filter envelope: attack, then decay.
-            if (filterStageL == Voice::attack)
+            dsp::Svf filter = voice.filter;
+            float tail = voice.tail;
+            if (voice.prime)
             {
-                filterEnvL += fAtk;
-                if (filterEnvL >= 1.0f) filterEnvL = 1.0f, filterStageL = Voice::decay;
+                filter.ic1 = 0.0f;
+                filter.ic2 = buf[0];
+                voice.prime = false;
             }
-            else
-                filterEnvL *= fDec;
-
-            float x = buf[i];
-            if (primeL) // back from bypass: the filter starts where the signal is
+            for (uint32_t i = 0; i < n; ++i)
             {
-                f.ic1 = 0.0f;
-                f.ic2 = x;
-                primeL = false;
-            }
-            if (ramping)
-            {
-                const float t = (float) (at + i + 1);
-                gain = gainFrom + gainStep * t;
-                panL = panLFrom + panLStep * t;
-                panR = panRFrom + panRStep * t;
-            }
-            if (! bypass || fading)
-            {
-                float lo, bp, hi;
-                f.run (x, lo, bp, hi);
-                const float filtered = fKind == 0 ? lo : fKind == 1 ? hi : bp;
-                if (fading) // into bypass (filtered to the signal) or out of it (the other way) across the sub-block
+                float x = buf[i], lo, bp, hi;
+                filter.run (x, lo, bp, hi);
+                const float filtered = filterKind == 0 ? lo : filterKind == 1 ? hi : bp;
+                if (fading)
                 {
                     const float t = (float) (at + i + 1) * (1.0f / (float) sub);
                     x = bypass ? filtered + (x - filtered) * t : x + (filtered - x) * t;
                 }
-                else
-                    x = filtered;
-                if (! bypass) tailL = std::max (tailL, std::fabs (x));
+                else x = filtered;
+                if (!bypass) tail = std::max (tail, std::fabs (x));
+                buf[i] = driving ? dsp::softClip (x * driveGain) * driveMakeup : x;
             }
-            if (drv) x = dsp::softClip (x * dGain) * dMakeup;
-
-            // The amp envelope.
-            switch (ampStageL)
-            {
-                case Voice::attack:
-                    ampL += aAtk;
-                    if (ampL >= 1.0f)
-                    {
-                        ampL = 1.0f;
-                        ampStageL = Voice::hold;
-                        holdLeftL = holdFrames;
-                    }
-                    break;
-                case Voice::hold:
-                    if (holdLeftL > 0) --holdLeftL;
-                    else ampStageL = inf ? Voice::sustain : Voice::decay;
-                    break;
-                case Voice::decay:
-                    if (inf) { ampStageL = Voice::sustain; break; }
-                    ampL *= aDec;
-                    if (ampL < silent) ampStageL = Voice::ended;
-                    break;
-                case Voice::sustain:
-                    if (! inf) ampStageL = Voice::decay;
-                    break;
-                case Voice::release:
-                    ampL *= aRel;
-                    if (ampL < silent) ampStageL = Voice::ended;
-                    break;
-                default: ampL = 0.0f; break;
-            }
-            float g = ampL * gain;
-            if (choking)
-            {
-                chokeL -= chokeStep;
-                if (chokeL <= 0.0f) chokeL = 0.0f;
-                g *= chokeL;
-            }
-            const float y = x * g;
-            peak = std::max (peak, std::fabs (y));
-            left[i] += y * panL;
-            right[i] += y * panR;
+            voice.filter = filter;
+            voice.tail = tail;
         }
-        voice.filterEnv = filterEnvL, voice.amp = ampL, voice.choke = chokeL;
-        voice.filterStage = filterStageL, voice.ampStage = ampStageL, voice.holdLeft = holdLeftL, voice.prime = primeL;
-        voice.filter = f;
-        voice.tail = tailL;
+        else if (driving)
+            for (uint32_t i = 0; i < n; ++i)
+                buf[i] = dsp::softClip (buf[i] * driveGain) * driveMakeup;
+
+        float peak = 0.0f;
+        // A held amp needs no per-sample stage changes. Keep decaying the
+        // filter envelope in the same order, including during bypass.
+        if (!ramping && !voice.choking && voice.filterStage == Voice::decay && voice.ampStage == Voice::sustain && ampInf)
+        {
+            const float gain = voice.amp * voice.gainTo, decay = filterDecayCoef;
+            const float panL = voice.panLTo, panR = voice.panRTo;
+            float env = voice.filterEnv;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                env *= decay;
+                const float y = buf[i] * gain;
+                peak = std::max (peak, std::fabs (y));
+                left[i] += y * panL;
+                right[i] += y * panR;
+            }
+            voice.filterEnv = env;
+        }
+        else
+        {
+            const float gainStep = (voice.gainTo - voice.gainFrom) * (1.0f / (float) sub);
+            const float panLStep = (voice.panLTo - voice.panLFrom) * (1.0f / (float) sub), panRStep = (voice.panRTo - voice.panRFrom) * (1.0f / (float) sub);
+            float gain = voice.gainTo, panL = voice.panLTo, panR = voice.panRTo;
+            // The loop's state and coefficients in locals: the stores to left/right could otherwise alias them, and
+            // every one would be loaded and stored again each sample.
+            float filterEnvL = voice.filterEnv, ampL = voice.amp, chokeL = voice.choke;
+            uint8_t filterStageL = voice.filterStage, ampStageL = voice.ampStage;
+            uint32_t holdLeftL = voice.holdLeft;
+            const bool choking = voice.choking;
+            const float chokeStep = voice.chokeStep, gainFrom = voice.gainFrom, panLFrom = voice.panLFrom, panRFrom = voice.panRFrom;
+            const float fAtk = filterAttackStep, fDec = filterDecayCoef, aAtk = ampAttackStep, aDec = ampDecayCoef, aRel = ampReleaseCoef;
+            const uint32_t holdFrames = ampHoldFrames;
+            const bool inf = ampInf;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                // The filter envelope: attack, then decay.
+                if (filterStageL == Voice::attack)
+                {
+                    filterEnvL += fAtk;
+                    if (filterEnvL >= 1.0f) filterEnvL = 1.0f, filterStageL = Voice::decay;
+                }
+                else
+                    filterEnvL *= fDec;
+
+                float x = buf[i];
+                if (ramping)
+                {
+                    const float t = (float) (at + i + 1);
+                    gain = gainFrom + gainStep * t;
+                    panL = panLFrom + panLStep * t;
+                    panR = panRFrom + panRStep * t;
+                }
+                // The amp envelope.
+                switch (ampStageL)
+                {
+                    case Voice::attack:
+                        ampL += aAtk;
+                        if (ampL >= 1.0f)
+                        {
+                            ampL = 1.0f;
+                            ampStageL = Voice::hold;
+                            holdLeftL = holdFrames;
+                        }
+                        break;
+                    case Voice::hold:
+                        if (holdLeftL > 0) --holdLeftL;
+                        else ampStageL = inf ? Voice::sustain : Voice::decay;
+                        break;
+                    case Voice::decay:
+                        if (inf) { ampStageL = Voice::sustain; break; }
+                        ampL *= aDec;
+                        if (ampL < silent) ampStageL = Voice::ended;
+                        break;
+                    case Voice::sustain:
+                        if (! inf) ampStageL = Voice::decay;
+                        break;
+                    case Voice::release:
+                        ampL *= aRel;
+                        if (ampL < silent) ampStageL = Voice::ended;
+                        break;
+                    default: ampL = 0.0f; break;
+                }
+                float g = ampL * gain;
+                if (choking)
+                {
+                    chokeL -= chokeStep;
+                    if (chokeL <= 0.0f) chokeL = 0.0f;
+                    g *= chokeL;
+                }
+                const float y = x * g;
+                peak = std::max (peak, std::fabs (y));
+                left[i] += y * panL;
+                right[i] += y * panR;
+            }
+            voice.filterEnv = filterEnvL, voice.amp = ampL, voice.choke = chokeL;
+            voice.filterStage = filterStageL, voice.ampStage = ampStageL, voice.holdLeft = holdLeftL;
+        }
         voice.meter = std::max (peak, voice.meter * 0.85f);
         // Let go before it had played a sample: it has played its first step now, and releases from where it got.
         if (subEnd && releaseDue[&voice - voices])
@@ -1125,10 +1180,10 @@ private:
         uint32_t fmIndex = 0;
         for (const auto& voice : voices)
         {
-            if (! voice.on && voice.meter < 0.001f) continue;
-            const float level = voice.on ? std::min (1.0f, voice.meter) : 0.0f;
+            if (! voice.on) continue;
+            const float level = std::min (1.0f, voice.meter);
             if (kind == kit && voice.slot >= 0) m[voice.slot] = std::max (m[voice.slot], level);
-            else if (! drum (kind)) { if (voice.on && fmIndex < 8) m[fmIndex++] = level; }
+            else if (! drum (kind)) { if (fmIndex < 8) m[fmIndex++] = level; }
             else m[0] = std::max (m[0], level);
         }
         for (uint32_t i = 0; i < 8; ++i) meters[i].store (m[i], std::memory_order_relaxed);
@@ -1930,7 +1985,7 @@ private:
     // BODY rings a wooden box, TENSION starts it sharp (or flat) and lets it settle.
     bool renderPluck (Voice& voice, const Patch& p, float* __restrict out, uint32_t n, bool slow)
     {
-        float* line = &lineStore[(size_t) (&voice - voices) * lineLength];
+        float* line = &lineStore[(size_t) (&voice - voices) * lineStride ()];
         const uint32_t mask = lineLength - 1;
         const float a = 0.08f + 0.92f * p.knob[2];
         const float c = -0.6f * p.knob[5];

@@ -950,7 +950,9 @@ void pluginDestroy (const clap_plugin* plugin)
 bool pluginActivate (const clap_plugin* plugin, double rate, uint32_t, uint32_t maxFrames)
 {
     auto& p = of (plugin);
-    if (! (rate > 0.0) || ! std::isfinite (rate)) return false; // the engine divides by the rate throughout
+    // Keep the rate positive in float and bound all 16 PLUCK strings to
+    // 8 MiB plus padding before computing their power-of-two length.
+    if (!(rate >= 8000.0 && rate <= 768000.0)) return false;
     p.engine.prepare (rate, maxFrames);
 #if MACHINE_SP16
     clearScope (p);
@@ -1043,7 +1045,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
         for (uint32_t i = 0; i < shift; ++i) p.scope[i].store (p.scope[i + keep].load (std::memory_order_relaxed), std::memory_order_relaxed);
         for (uint32_t i = 0; i < keep; ++i) p.scope[shift + i].store (left[frames - keep + i], std::memory_order_relaxed);
         p.sincePaintAsk += frames;
-        const bool moving = heard || p.engine.voicesOn() > 0 || p.animating.load (std::memory_order_relaxed);
+        const bool moving = heard || p.engine.sounding() || p.animating.load (std::memory_order_relaxed);
         if (moving && p.sincePaintAsk * 30.0 >= p.engine.sampleRate())
         {
             p.sincePaintAsk = 0;
@@ -1058,7 +1060,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
 #endif
     tellUnreported (p, process->out_events, p.lastFrame); // after the block's own events, at its last frame
     askToReport (p, false);
-    return p.engine.voicesOn() > 0 ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_CONTINUE_IF_NOT_QUIET;
+    return p.engine.sounding() ? CLAP_PROCESS_CONTINUE : CLAP_PROCESS_CONTINUE_IF_NOT_QUIET;
 }
 
 const void* pluginExtension (const clap_plugin*, const char* id)

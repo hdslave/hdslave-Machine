@@ -1,77 +1,83 @@
-# Machine SP-16 0.2.1-sp16.5
+# Machine SP-16 0.2.1-sp16.6
 
-Compared with the [0.2.1-sp16.4 release](https://github.com/hdslave/hdslave-Machine/releases/tag/sp16-v0.2.1-sp16.4), the new build used fewer ARM instructions in every one of 18,850 paired callbacks. The biggest drop in peak work came when replacing eight MODAL voices. The 101 existing audio fingerprints stayed unchanged.
+The second optimization pass used 11.36% fewer ARM instructions than local build 0.2.1-sp16.5. Modeled L1 data misses fell 27.96% and instruction misses fell 2.90%. Every measured callback used fewer instructions, including the peaks during repeated chord changes.
 
-These measurements come from Cortex-A9 QEMU. No physical SP-16 was timed, and no listening test for crackles was performed. The counts cannot establish a real-time deadline or a safe track count.
+These are Cortex-A9 QEMU measurements. No physical SP-16 was timed, and no listening test for crackles was performed. The counts cannot establish a real-time deadline or a safe track count.
 
-## What changed
+## Results across the same 65 workloads
 
-- FM converts signed phase offsets directly on ARMv7. Shared tuning, mix, pitch, LFO, filter and ORGAN calculations are reused when their inputs match. Each voice retains its own filter history and fades.
-- Starting a voice leaves unrelated MODAL and GENDY arrays alone. Strikes with the same MODAL settings reuse pitch-independent coefficients.
-- PLUCK tracks how much of the string has been written. Unwritten samples read as zero, saving a full delay-line clear on every strike. The loop is retuned when its inputs change.
-- Volume and cutoff automation update the controls they affect. The engine accounts for changes to the host's floating-point rounding mode.
+Each build ran 64-frame callbacks at 44.1 kHz in two stack layouts. Each workload contributes blocks 48 through 192, for 18,850 comparisons per pair of builds. The suite includes many rapid FM and ORGAN edits. Equal weighting per callback reflects this test mix.
 
-## Cost per passage
+| Metric | [Released .4](https://github.com/hdslave/hdslave-Machine/releases/tag/sp16-v0.2.1-sp16.4) | Local .5 | Local .6 | Reduction from .5 | Reduction from .4 |
+|---|---:|---:|---:|---:|---:|
+| ARM instructions | 3,035,433,788 | 1,847,767,304 | 1,637,843,630 | 11.36% | 46.04% |
+| Modeled L1 data misses | 180,834 | 153,319 | 110,450 | 27.96% | 38.92% |
+| Modeled L1 instruction misses | 499,788 | 35,438 | 34,412 | 2.90% | 93.11% |
 
-Each build ran 65 workloads using 64-frame callbacks at 44.1 kHz. The totals include blocks 48 through 192 in both stack layouts, with equal weight per callback. The mix of workloads includes many rapid FM and ORGAN edits. The percentages describe this test suite.
+The .5 measurements repeated exactly in both runs. Mean and peak instructions fell in all 65 cases. Eight busy FM voices averaged 149,960 → 138,248 instructions with the editor closed and 150,768 → 139,010 with it open. The extra data miss on the held chord at block 128 with the editor open in layout B fell from one to zero.
 
-| Metric | 0.2.1-sp16.4 | 0.2.1-sp16.5 | Reduction |
-|---|---:|---:|---:|
-| ARM instructions | 3,035,433,788 | 1,847,767,304 | 39.13% |
-| Modeled L1 data misses | 180,834 | 153,319 | 15.22% |
-| Modeled L1 instruction misses | 499,788 | 35,438 | 92.91% |
+## What changed in .6
 
-Mean and peak instructions fell for all 65 workloads. Holding eight busy FM voices averaged 282,520 → 149,960 instructions per callback with the editor closed and 283,330 → 150,768 with it open. During repeated chord changes with the editor open, the peak fell 48.6%.
+- Each PLUCK string starts 128 floats farther from the preceding string than before. This spreads simultaneous writes across L1 cache sets. The circular buffer length, pitch and interpolation are unchanged. The extra space costs 8 KiB per instance across 16 voices, allocated at activation.
+- The filter and drive run on the voice buffer before mixing. A steady sustain skips per-sample amp stage decisions. The filter envelope still advances on every sample, including during bypass.
+- A pitched retrigger checks for a louder hit before changing voices. One pass then releases matching notes, counts active voices and chooses the oldest eligible voice to steal. KIT finds all sounding slots in a single scan.
+- The main patch reuses its knob conversions across a chord until the selector or Data changes. Data modulation still refreshes the patch at each control tick.
+- Activation now accepts 8,000 through 768,000 Hz, including both endpoints. This bounds string allocation at 8 MiB plus padding. The earlier positive-rate check admitted values that could narrow to zero or make the power-of-two length calculation wrap and hang.
 
 ## Attacks and automation
 
-Each pair shows the release followed by the new build. Peak covers all 145 measured blocks. The next column covers the 64 blocks immediately after block 128, so an attack that defers work to the next callback still shows up. The other columns describe block 128 alone. In the paired cache counts, the slash separates the short and padded stack layouts.
+Each pair shows .5 → .6. The first two columns give the highest instruction count in the entire passage and in blocks 129–192. The cache counts and distinct lines describe block 128 alone. A slash separates the short and padded stack layouts.
 
 | Workload | Peak instructions | Peak in next 64 | L1 data misses | L1 instruction misses | Distinct data lines |
 |---|---:|---:|---:|---:|---:|
-| FM chord replacement | 583,190 → 320,483 | 563,687 → 300,975 | 333/340 → 117/119 | 191 → 90 | 782/787 → 576/582 |
-| FM replacement at frame 7 | 567,879 → 309,311 | 563,586 → 300,940 | 330/339 → 116/118 | 173 → 91 | 782/787 → 576/582 |
-| Two FM chords 12 frames apart | 660,959 → 351,185 | 563,465 → 300,649 | 549/554 → 172/174 | 228 → 94 | 982/987 → 632/638 |
-| Repeated FM chords, editor open | 695,134 → 357,623 | 686,941 → 354,555 | 194/198 → 9/10 | 156 → 11 | 991/996 → 641/647 |
-| FM volume every block | 318,571 → 154,116 | 310,814 → 153,042 | 2/2 → 0/1 | 104 → 0 | 514/517 → 471/475 |
-| FM cutoff every block | 321,287 → 154,509 | 309,010 → 153,002 | 3/3 → 0/1 | 104 → 0 | 514/517 → 477/481 |
-| FM same volume each frame | 583,272 → 390,758 | 306,466 → 150,063 | 142/144 → 115/118 | 318 → 22 | 603/609 → 559/567 |
-| FM moving volume each frame | 583,272 → 390,758 | 308,466 → 152,063 | 142/144 → 115/118 | 318 → 22 | 603/609 → 559/567 |
-| Two ORGAN chords 12 frames apart | 258,628 → 199,139 | 172,808 → 146,095 | 557/562 → 226/229 | 224 → 191 | 967/973 → 681/686 |
-| PLUCK replacement | 432,194 → 256,369 | 343,612 → 164,319 | 4,977/4,980 → 635/638 | 175 → 348 | 4,785/4,791 → 758/763 |
-| MODAL replacement | 1,162,561 → 399,928 | 253,836 → 228,599 | 469/467 → 326/328 | 553 → 289 | 741/745 → 594/600 |
-| GENDY replacement | 215,857 → 197,782 | 193,515 → 176,450 | 328/330 → 175/178 | 166 → 193 | 659/665 → 501/507 |
+| FM chord replacement | 320,483 → 302,610 | 300,975 → 284,932 | 117/119 → 136/138 | 90 → 99 | 576/582 → 586/592 |
+| FM replacement at frame 7 | 309,311 → 291,042 | 300,940 → 284,920 | 116/118 → 135/137 | 91 → 100 | 576/582 → 586/592 |
+| Two FM chords 12 frames apart | 351,185 → 328,551 | 300,649 → 284,778 | 172/174 → 189/188 | 94 → 108 | 632/638 → 638/644 |
+| Repeated FM chords, editor open | 357,623 → 334,905 | 354,555 → 331,902 | 9/10 → 4/1 | 11 → 0 | 641/647 → 647/653 |
+| FM volume every block | 154,116 → 146,026 | 153,042 → 144,891 | 0/1 → 0/0 | 0 → 0 | 471/475 → 463/467 |
+| FM cutoff every block | 154,509 → 142,753 | 153,002 → 141,191 | 0/1 → 0/0 | 0 → 0 | 477/481 → 466/470 |
+| FM same volume each frame | 390,758 → 363,612 | 150,063 → 138,292 | 115/118 → 114/116 | 22 → 25 | 559/567 → 547/554 |
+| FM moving volume each frame | 390,758 → 363,612 | 152,063 → 143,948 | 115/118 → 114/116 | 22 → 25 | 559/567 → 547/554 |
+| Two ORGAN chords 12 frames apart | 199,139 → 170,684 | 146,095 → 124,769 | 226/229 → 232/235 | 191 → 208 | 681/686 → 673/678 |
+| PLUCK held | 81,687 → 67,321 | 81,687 → 67,321 | 145/146 → 70/70 | 0 → 0 | 348/350 → 331/333 |
+| PLUCK replacement | 256,369 → 233,223 | 164,319 → 142,993 | 635/638 → 537/542 | 348 → 356 | 758/763 → 754/759 |
+| MODAL replacement | 399,928 → 376,750 | 228,599 → 207,241 | 326/328 → 350/353 | 289 → 302 | 594/600 → 593/599 |
+| GENDY replacement | 197,782 → 174,604 | 176,450 → 155,092 | 175/178 → 197/201 | 193 → 202 | 501/507 → 504/510 |
 
-For the two FM chords at frames 0 and 12, block 128 was also the peak in both builds. Its instruction count fell from 660,959 to 351,185. Instruction counts and L1 instruction misses for that block were the same in both layouts.
+For the two FM chords at frames 0 and 12, block 128 was the peak in both versions. It saved 22,634 instructions at a cost of 17 and 14 additional data misses in the two layouts and 14 additional instruction misses in each. The repeated FM passage with the editor open saved both instructions and cache misses. Across whole passages, data misses rose in 8 of 65 cases in each layout. Instruction misses rose in 17 of 65 cases.
 
-Over the full window, L1 data misses fell in every short-layout workload and in 59 of 65 padded-layout workloads. The six increases with padding were the FM editor, MIDI clock, cutoff and three volume automation cases. The largest was MIDI clock at 614 → 817 misses over 145 callbacks. L1 instruction misses increased on the PLUCK and GENDY replacement blocks, but fell across both complete passages, from 3,684 to 524 and 998 to 388 respectively per layout.
+## Separate drum attacks
 
-## Compatibility checks
+The closed hi-hat in the original suite decays before block 48. The additional test strikes each of the eight drum engines and KIT again at block 128 and checks for nonzero audio in that block. It runs separately to preserve the original benchmark layout.
 
-- The ARM host passed 1,132,517 checks. All 18 engine demo WAVs and 38 static panel images matched the release byte for byte. The existing ARM fingerprints were left intact.
-- The additional regression test compares 323,584 phase inputs with the original conversion. Four release hashes cover voice reuse, changes of sample rate and rounding, filter bypass and mid-block automation.
-- The side-by-side test compared 18,090 callbacks at 44.1, 48 and 96 kHz. All 1,240,751 stereo frames matched bit for bit. Both builds returned the same processing status and redraw requests. The test also matched 3,672 host parameter reports, 53,376 parameter values and 384 animated panel draws including their dirty rectangles.
-- In the DriftOS ARM host harness, all 36 factory presets transferred both ways with identical 1,132-byte state and all 139 parameter values. The four-track audio render matched byte for byte. The SP-16 SDK reported 43 passes, zero failures and zero warnings.
-- Both ARM binaries passed the glibc 2.13 check. The A55 host and its separate audio fingerprints also passed.
+Over 2,610 paired callbacks, instructions fell from 53,889,946 to 45,287,214 (15.96%). Modeled data misses fell from 6,890 to 6,836 (0.78%) and instruction misses from 8,454 to 8,448 (0.07%). All nine attack blocks used fewer instructions but incurred extra cache misses. The closed hi-hat attack went from 39,963 to 37,817 instructions.
+
+## Audio, controls and state
+
+- The ARM host passed 1,132,528 checks. All 101 original ARM audio fingerprints, 18 engine demo WAVs and 38 static panel images matched. The separate A55 fingerprints also passed.
+- The ARM regression test compares 323,584 phase inputs with the original conversion. Four release hashes cover voice reuse, sample rate and rounding changes, filter bypass and mid-block automation.
+- The comparison now chooses the note pattern and duration from each loaded preset's actual engine. Against the .4 release, all 1,243,950 stereo frames matched bit for bit in 18,090 callbacks at 44.1, 48 and 96 kHz. Processing status, redraw requests, 3,672 host parameter reports, 53,376 parameter values and 384 animated panel draws including dirty rectangles matched.
+- The DriftOS ARM host harness transferred all 36 factory presets both ways with identical 1,132-byte state and all 139 values. The four-track audio render matched the release byte for byte. The SP-16 SDK reported 43 passes, zero failures and zero warnings.
 
 ## Reproducing the comparison
 
-Use the SP-16 GCC 11.4.0 build image and compiler options in the [build instructions](../README.md#sp-16). Extract the reference CLAP from the release ZIP on the host.
+Use the [SP-16 build instructions](../README.md#sp-16) and the GCC 11.4.0 image. In a checkout of the previous local commit `792153f`, build with `make sp16` and save its CLAP as `build/previous.clap` in the new checkout. On the host, extract the released CLAP for the compatibility test.
 
 ```sh
 mkdir -p build
 unzip -p Machine-0.2.1-sp16.4-SP-16.zip Plugins/Machine.clap > build/reference.clap
 ```
 
-Inside the image, place the matching QEMU 7.2 plug-in header at `build/qemu-plugin.h` or set `QEMU_PLUGIN_INCLUDE` to its directory. Run the following from the repository root.
+Inside the image, put the matching QEMU 7.2 plug-in header at `build/qemu-plugin.h` or set `QEMU_PLUGIN_INCLUDE` to its directory. Run the following from the new checkout.
 
 ```sh
 make -j2 sp16-test
 make sp16-compare SP16_REFERENCE=build/reference.clap
-python3 tools/bench-sp16.py build/reference.clap build/Machine-sp16.clap > build/callbacks.csv
+python3 tools/bench-sp16.py build/previous.clap build/Machine-sp16.clap > build/callbacks.csv
+python3 tools/bench-sp16.py --retrigger build/previous.clap build/Machine-sp16.clap > build/strikes.csv
 ```
 
-The benchmark uses QEMU 7.2.22 in user mode. Add case numbers after the two paths for a subset, for example `22 23 24 28`. The runner checks the stereo hash, peak and redraw count for each workload. The CSV contains a row for each measured callback. The hash is for the full render, including the first 48 unmeasured blocks.
+The benchmark uses QEMU 7.2.22 in user mode. Append case numbers for a subset, for example `22 23 24 28`. The runner checks the stereo hash, peak and redraw count for each workload. The CSV contains a row for each measured callback. The hash covers the entire render, including the first 48 unmeasured blocks.
 
 The QEMU plug-in counts guest instructions between markers around the process call. It models separate 32 KiB four-way L1 caches with 32-byte lines, guest virtual addresses and least-recently-used replacement. Both start empty at block 48 and warm for 80 calls before block 128. Only that block records distinct data lines. Both binaries run at the same guest path with the same arguments. Layout B adds 80 bytes to the environment. The model excludes host work between callbacks, prefetch and other threads.
 
@@ -79,3 +85,4 @@ The QEMU plug-in counts guest instructions between markers around the process ca
 |---|---|
 | 0.2.1-sp16.4 | `eac28cfed9d5fa958af78fefbccccde18d952ea68d4a91f5ffdfeec0d4bf4e59` |
 | 0.2.1-sp16.5 | `ca4e5fe888da1a7c62bf76697283e278d673db21896304114041fcee5168b218` |
+| 0.2.1-sp16.6 | `bc333037c0a2078eabf581e1afb75ecad3567c2fd5744c7cf4d713af2df96877` |

@@ -17,6 +17,7 @@
 #include <dlfcn.h>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <functional>
 #include <map>
 #include <random>
@@ -1921,14 +1922,30 @@ void reviewFixes()
         CHECK (! back.state->load (back.plugin, &is));
         CHECK (back.value ("Data A") == before);
     }
-    // No rate, no activation (the engine divides by it).
+    // Rejected sample rates leave the instance ready for a valid activation.
     {
         const auto* d = factory->get_plugin_descriptor (factory, 0);
         const clap_plugin* raw = factory->create_plugin (factory, &host, d->id);
         CHECK (raw != nullptr && raw->init (raw));
-        const bool activated = raw->activate (raw, 0.0, 1, 4096);
-        CHECK (! activated);
-        if (activated) raw->deactivate (raw);
+        // A tiny but positive double can become zero in the float engine.
+        // An oversized string can wrap a 32-bit power-of-two length to zero.
+        for (double rate : { 0.0, -1.0, 1e-50, 7999.0, 768001.0, 400000000.0, 34359738368.0,
+                             std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN() })
+        {
+            const bool activated = raw->activate (raw, rate, 1, 4096);
+            CHECK (! activated);
+            if (activated)
+            {
+                raw->deactivate (raw);
+                break; // An older build without the guard could hang on the largest inputs.
+            }
+        }
+        for (double rate : { 8000.0, 768000.0, 44100.0 })
+        {
+            const bool valid = raw->activate (raw, rate, 1, 4096);
+            CHECK (valid);
+            if (valid) raw->deactivate (raw);
+        }
         raw->destroy (raw);
     }
     // A process call with nowhere to write is an error, not a crash.
