@@ -933,6 +933,17 @@ void barrage (const char* out)
         CHECK (accented / rms (l, 0, 9600) < 0.5);
         CHECK (m.text ("Data I").back() == 'k' && m.text ("Data J") == "100" && m.text ("Data A").find ("Hz") != std::string::npos);
     }
+    // The resonator rings only when struck: PULSE at 0 stays silent.
+    {
+        Instance struck, unstruck;
+        struck.setup ({ { "Machine", 17 }, { "Data G", 0.5 } });
+        unstruck.setup ({ { "Machine", 17 }, { "Data G", 0.0 } });
+        std::vector<float> l2, r2;
+        struck.render (0.5, { { 0, At::on, 36, 1.0 } }, l, r);
+        CHECK (peak (l) > 0.3);
+        unstruck.render (0.5, { { 0, At::on, 36, 1.0 } }, l2, r2);
+        CHECK (peak (l2) == 0.0f);
+    }
     // PULSAR at full DENSITY: pulses eight octaves below the note, a rhythm with silence between.
     {
         Instance m;

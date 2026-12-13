@@ -811,7 +811,7 @@ private:
             case pluck: machineDone = renderPluck (voice, patch, buf, n, slow); break;
             case gendy: renderGendy (voice, patch, buf, n); break;
             case pulsar: machineDone = renderPulsar (voice, patch, buf, n); break;
-            case kick: machineDone = renderKick (voice, patch, buf, n); break;
+            case kick: machineDone = renderKick (voice, patch, buf, n, slow); break;
             default: renderOrgan (voice, patch, buf, n); break;
         }
         for (uint32_t i = 0; i < n && voice.fadeIn > 0; ++i, --voice.fadeIn)
@@ -1824,20 +1824,21 @@ private:
         return voice.t > (uint32_t) (rate * 0.05f) && voice.st[6] < silent;
     }
 
-    // KICK: a resonator struck by a pulse (COLOUR from a clean click to a noisy burst, PULSE its level), its PITCH
-    // bent down from BEND octaves over TIME, an amp (ATTACK, DECAY) driven into DRIVE and darkened by TONE.
-    bool renderKick (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
+    // KICK: a low-pass resonator at the edge of self-oscillation, struck by a pulse (COLOUR from a clean click
+    // to a noisy burst, PULSE its level), its PITCH bent down from BEND octaves over TIME, an amp (ATTACK,
+    // DECAY) driven into DRIVE and darkened by TONE.
+    bool renderKick (Voice& voice, const Patch& p, float* __restrict out, uint32_t n, bool slow)
     {
         const float pitch = p.v[0] * voice.st[7] * pitchRatio, bend = p.v[1];
         const float attack = p.v[4], atkStep = attack > 0.0f ? 1.0f / (attack * rate) : 1.0f;
         const float colour = p.knob[5], pulse = p.knob[6], drive = p.knob[7];
-        if (coefStale (voice, p))
+        const bool stale = coefStale (voice, p);
+        if (stale)
         {
             voice.cacheF[0] = std::exp (-1.0f / (std::max (0.0005f, p.v[2]) * rate));
             voice.cacheF[1] = dsp::decayCoef (std::max (0.01f, p.v[3]), rate);
-            voice.cacheF[2] = std::exp (-1.0f / ((0.00015f + 0.003f * colour) * rate));
+            voice.cacheF[2] = std::exp (-1.0f / ((0.00015f + 0.00185f * colour) * rate));
             voice.cacheF[3] = dsp::onePole (p.v[8], rate);
-            voice.aux.set (std::min (pitch * 4.0f, 8000.0f), 0.85f, rate);
         }
         const float bc = voice.cacheF[0], dc = voice.cacheF[1], pc = voice.cacheF[2], tone = voice.cacheF[3];
         const float driveGain = 1.0f + 25.0f * drive * drive * (1.0f + 0.5f * p.knob[9] * voice.st[6]);
@@ -1845,6 +1846,18 @@ private:
         float& be = voice.e[0];
         float& amp = voice.e[1];
         float& pe = voice.e[2];
+        // The resonator follows the sweep a sub-block at a time: the same grid whatever the host's blocks.
+        if (slow || stale)
+        {
+            const float cut = std::min (std::max (pitch * dsp::exp2Fast (bend * be), 10.0f), rate * 0.45f);
+            const float g = std::tan (dsp::pi * cut / rate);
+            const float k = 2.0f - 1.97f * (1.0f - std::min (0.01f, cut * 2.0f / rate));
+            voice.cacheF[4] = 1.0f / (1.0f + g * (g + k));
+            voice.cacheF[5] = g * voice.cacheF[4];
+            voice.cacheF[6] = g * voice.cacheF[5];
+        }
+        const float a1 = voice.cacheF[4], a2 = voice.cacheF[5], a3 = voice.cacheF[6];
+        float ic1 = voice.y1, ic2 = voice.y2;
         for (uint32_t i = 0; i < n; ++i)
         {
             if (voice.st[5] == 0.0f)
@@ -1854,17 +1867,21 @@ private:
             }
             else
                 amp *= dc;
-            const float osc = dsp::sine (voice.ph[0]);
-            voice.ph[0] += dsp::step (pitch * dsp::exp2Fast (bend * be), invRate);
-            const float click = pe * ((1.0f - colour) + colour * voice.noise.next());
-            const float struck = click + 1.5f * voice.aux.band (click);
-            float y = (osc + pulse * struck) * amp;
+            const float x = 8.0f * pulse * pe * ((1.0f - colour) + colour * voice.noise.next());
+            const float v3 = x - ic2;
+            const float v1 = a1 * ic1 + a2 * v3;
+            const float v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = dsp::softClip (2.0f * v1 - ic1); // the loop saturates: the ring holds at full level
+            ic2 = dsp::softClip (2.0f * v2 - ic2);
+            float y = v2 * amp;
             y = dsp::softClip (y * driveGain) * makeup;
             voice.lp += tone * (y - voice.lp);
             out[i] = 0.9f * voice.lp;
             be *= bc;
             pe *= pc;
         }
+        voice.y1 = ic1;
+        voice.y2 = ic2;
         return voice.st[5] != 0.0f && amp < silent && pe < silent;
     }
 
