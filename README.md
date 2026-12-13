@@ -147,6 +147,12 @@ KICK's Data I is TONE and its Data J is ACCENT.
 - Two hits in one host block land on the same frame: the louder one plays once (a tie goes to the later).
 - They ignore note-off and ring out.
 - They don't follow the note's pitch; TUNE or PITCH sets it.
+- BD's sweep drops most of its octaves in the first 1.5 ms; its click is a band-limited snap, and FM bites
+  only while the pitch falls.
+- SD's body is three partials dropping an octave, with a 2.5 kHz crack up front and the high-passed noise behind.
+- CP's bursts chop up in level, and its room tail is an airy high-passed wash.
+- HH and CY/CB start their oscillators at random phases, like a free-running bank; HH's METAL defaults to full.
+- CB's band tracks its 540 Hz partial with FILTER a post high pass; CY's ring-modulated sizzle fades first.
 
 **The second barrage**
 - **TERRAIN:** a point orbits a surface once a period (RIPPLE, SADDLE, LATTICE, DUNE, KNOT or CRATER), on an

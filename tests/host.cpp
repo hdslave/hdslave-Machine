@@ -666,6 +666,7 @@ void fmTone (const char* out)
     writeWav ((std::string (out) + "/demo-fm-keys.wav").c_str(), l, r, 48000);
 }
 
+double period (const std::vector<float>& x, size_t from, size_t len, int lo, int hi); // defined after kit
 void drums (const char* out)
 {
     for (int machine = 1; machine <= 7; ++machine)
@@ -712,7 +713,11 @@ void drums (const char* out)
     bd.setup ({ { "Data A", 0.5 }, { "Data B", 0.85 }, { "Data E", 0.0 }, { "Data F", 0.0 } }); // TUNE 0.5: sqrt (28 * 140) Hz, long, no click
     bd.render (1.0, { { 0, At::on, 60, 1.0 } }, l, r);
     CHECK (std::fabs (frequency (l, 9600, 24000, 48000) - std::sqrt (28.0 * 140.0)) < 1.5);
-    CHECK (crossingRate (l, 0, 480, 48000) > crossingRate (l, 9600, 24000, 48000) * 2.0); // the sweep starts high
+    size_t firstUp = 0; // the sweep starts high: most octaves gone in 1.5 ms, so the first cycle is short
+    for (size_t i = 1; i < l.size(); ++i)
+        if (l[i - 1] < 0.0f && l[i] >= 0.0f) { firstUp = i; break; }
+    CHECK (firstUp > 0 && firstUp < 550); // well under the settled 767 samples a cycle at TUNE
+    CHECK (crossingRate (l, 0, 480, 48000) > crossingRate (l, 9600, 24000, 48000) * 1.5); // ...then settles to TUNE
 
     // HH: open rings longer than closed.
     Instance hh;
@@ -722,6 +727,42 @@ void drums (const char* out)
     hh.setup ({ { "Data A", 1.0 } });
     hh.render (1.0, { { 0, At::on, 60, 1.0 } }, l, r);
     CHECK (rms (l, 9600, 14400) > closed * 4.0);
+
+    // HH, CY and CB: each hit its own phases (a free-running bank), deterministically.
+    auto metalHit = [] (int machine, double mode) {
+        Instance h;
+        h.setup ({ { "Machine", (double) machine }, { "Data A", mode } });
+        std::vector<float> ll, rr;
+        h.render (0.5, { { 0, At::on, 60, 1.0 } }, ll, rr);
+        return ll;
+    };
+    CHECK (metalHit (4, 0.0) == metalHit (4, 0.0)); // the same hit twice: bit-identical
+    CHECK (metalHit (5, 0.0) == metalHit (5, 0.0));
+    CHECK (metalHit (5, 1.0) == metalHit (5, 1.0));
+    for (const auto& [machine, mode] : { std::pair { 4, 0.0 }, { 5, 0.0 }, { 5, 1.0 } })
+    {
+        Instance h;
+        h.setup ({ { "Machine", (double) machine }, { "Data A", mode } });
+        std::vector<float> l1, r1, l2, r2;
+        h.render (0.5, { { 0, At::on, 60, 1.0 } }, l1, r1);
+        h.render (0.5, { { 0, At::on, 60, 1.0 } }, l2, r2);
+        CHECK (l1 != l2); // consecutive hits differ: the bank never stacks the same attack
+    }
+
+    // BD: the click is a band-limited snap on the attack, not whitewash.
+    Instance click, dry;
+    click.setup ({ { "Machine", 1 }, { "Data E", 1.0 }, { "Data G", 0.0 }, { "Data H", 0.0 } });
+    dry.setup ({ { "Machine", 1 }, { "Data E", 0.0 }, { "Data G", 0.0 }, { "Data H", 0.0 } });
+    click.render (0.5, { { 0, At::on, 60, 1.0 } }, l, r);
+    const double snapEarly = crossingRate (l, 0, 240, 48000);
+    dry.render (0.5, { { 0, At::on, 60, 1.0 } }, l, r);
+    CHECK (snapEarly > crossingRate (l, 0, 240, 48000) * 1.5); // the snap lifts the attack's rate
+
+    // SD: the body sits on TUNE (three partials, one fundamental).
+    Instance sd;
+    sd.setup ({ { "Machine", 2 }, { "Data D", 0.0 }, { "Data E", 0.6 } }); // SNAPPY off, BODY on
+    sd.render (1.0, { { 0, At::on, 60, 1.0 } }, l, r);
+    CHECK (std::fabs (period (l, 1200, 3600, 240, 320) - 48000.0 / (90.0 * std::pow (5.0, 0.4))) < 8.0);
 }
 
 void kit (const char* out)

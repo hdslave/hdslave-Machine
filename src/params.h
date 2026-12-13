@@ -158,7 +158,7 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "TONE", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "DECAY", Unit::unit, 0, 1, Curve::linear, 0.4f, 0, nullptr },
       { "FILTER", Unit::hz, 2000, 14000, Curve::exp, 0.4f, 0, nullptr },
-      { "METAL", Unit::unit, 0, 1, Curve::linear, 0.7f, 0, nullptr },
+      { "METAL", Unit::unit, 0, 1, Curve::linear, 1.0f, 0, nullptr },
       { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.3f, 0, nullptr },
       none, none },
     { // CY/CB: a cymbal's metal or a cowbell's two tones

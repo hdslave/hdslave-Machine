@@ -631,6 +631,8 @@ private:
         if (kind == pluck) voice.write = 0, voice.st[0] = -1.0f; // its line is filled on its first sub-block
         if (kind == cp) voice.burst = 1, voice.nextBurst = 0, voice.e[1] = 0.0f;
         if (kind == gnd) voice.lp = 0.0f;
+        if (kind == hh || kind == cycb) // a free-running bank: each hit its own phases, never the stacked attack
+            for (int k = 0; k < 6; ++k) voice.ph[k] = voice.noise.bits();
         // Its Data as they are now, not as the sub-block began: a value set at the note's own frame (a step's
         // automation) is what it strikes with (KICK's ACCENT, GENDY's POINTS, PLUCK's pick, MODAL's mallet), and a new
         // machine's Data are its own. Knobs that have not moved keep their values (fillPatch works out only the rest).
@@ -1063,7 +1065,8 @@ private:
 
     float driveOf (float x, float drive) const { return drive > 0.0f ? dsp::softClip (x * (1.0f + 8.0f * drive)) / (1.0f + 1.5f * drive) : x; }
 
-    // BD: a sine swept down from SWEEP octaves above TUNE, a click, FM (the sine bending itself), noise, drive.
+    // BD: a sine swept down from SWEEP octaves above TUNE (most of it in the first 1.5 ms), a band-limited
+    // click, FM biting only while the pitch falls, noise, drive.
     bool renderBd (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
         const float f0 = p.v[0] * pitchRatio, sweep = p.v[2];
@@ -1071,31 +1074,36 @@ private:
         {
             voice.cacheF[0] = std::exp (-1.0f / (std::max (0.0005f, p.v[3]) * rate));
             voice.cacheF[1] = dsp::decayCoef (std::max (0.005f, p.v[1]), rate);
-            voice.cacheF[2] = std::exp (-1.0f / (0.0012f * rate));
+            voice.cacheF[2] = std::exp (-1.0f / ((0.0003f + 0.0005f * p.v[4]) * rate));
             voice.cacheF[3] = dsp::onePole (std::min (8000.0f, f0 * 8.0f), rate);
+            voice.cacheF[4] = std::exp (-1.0f / (0.0015f * rate));
+            voice.aux.set (3500.0f, 0.2f, rate);
         }
-        const float pc = voice.cacheF[0], ac = voice.cacheF[1], cc = voice.cacheF[2], nlp = voice.cacheF[3];
+        const float pc = voice.cacheF[0], ac = voice.cacheF[1], cc = voice.cacheF[2], nlp = voice.cacheF[3], pc2 = voice.cacheF[4];
         const float click = p.v[4], fm = p.v[6] * 0.35f, noise = p.v[7], drive = p.v[5];
         float& pe = voice.e[0];
         float& ae = voice.e[1];
         float& ce = voice.e[2];
+        float& pe2 = voice.e[3];
         for (uint32_t i = 0; i < n; ++i)
         {
-            const uint32_t inc = dsp::step (f0 * dsp::exp2Fast (sweep * pe), invRate);
-            const float body = dsp::sine (voice.ph[0] + dsp::turns (fm * ae * dsp::sine (voice.ph[0])));
+            const uint32_t inc = dsp::step (f0 * dsp::exp2Fast (sweep * (0.35f * pe + 0.65f * pe2)), invRate);
+            const float body = dsp::sine (voice.ph[0] + dsp::turns (fm * pe * dsp::sine (voice.ph[0])));
             const float nz = voice.noise.next();
             voice.lp += nlp * (nz - voice.lp);
-            const float y = body * ae + ce * click * nz + voice.lp * noise * 2.0f * ae;
+            const float y = body * ae + ce * click * voice.aux.high (nz) + voice.lp * noise * 2.0f * ae;
             out[i] = driveOf (y, drive);
             voice.ph[0] += inc;
             pe *= pc;
+            pe2 *= pc2;
             ae *= ac;
             ce *= cc;
         }
         return ae < silent && ce < silent;
     }
 
-    // SD: two partials with a short pitch drop (BODY, over TONE DEC), and high-passed noise (SNAPPY, over NOIS DEC).
+    // SD: three partials dropping an octave fast (BODY, over TONE DEC), a crack band up front and high-passed
+    // noise (SNAPPY, over NOIS DEC) behind.
     bool renderSd (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
         const float f0 = p.v[0] * pitchRatio;
@@ -1103,32 +1111,38 @@ private:
         {
             voice.cacheF[0] = dsp::decayCoef (std::max (0.005f, p.v[1]), rate);
             voice.cacheF[1] = dsp::decayCoef (std::max (0.005f, p.v[2]), rate);
-            voice.cacheF[2] = std::exp (-1.0f / (0.008f * rate));
+            voice.cacheF[2] = std::exp (-1.0f / (0.004f * rate));
             voice.cacheF[3] = dsp::onePole (p.v[5], rate);
+            voice.cacheF[4] = dsp::decayCoef (0.010f, rate);
+            voice.aux.set (2500.0f, 0.7f, rate);
         }
-        const float tc = voice.cacheF[0], nc = voice.cacheF[1], pc = voice.cacheF[2], hp = voice.cacheF[3];
+        const float tc = voice.cacheF[0], nc = voice.cacheF[1], pc = voice.cacheF[2], hp = voice.cacheF[3], crackCoef = voice.cacheF[4];
         const float snappy = p.v[3], body = p.v[4], drive = p.v[6];
         float& te = voice.e[0];
         float& ne = voice.e[1];
         float& pe = voice.e[2];
+        float& crack = voice.e[3];
         for (uint32_t i = 0; i < n; ++i)
         {
-            const float hz = f0 * (1.0f + 0.6f * pe);
-            const float b = (dsp::sine (voice.ph[0]) + 0.6f * dsp::sine (voice.ph[1])) * (1.0f / 1.6f);
+            const float hz = f0 * dsp::exp2Fast (pe);
+            const float b = (dsp::sine (voice.ph[0]) + 0.6f * dsp::sine (voice.ph[1]) + 0.3f * dsp::sine (voice.ph[2])) * (1.0f / 1.9f);
             voice.ph[0] += dsp::step (hz, invRate);
             voice.ph[1] += dsp::step (hz * 1.47f, invRate);
+            voice.ph[2] += dsp::step (hz * 2.9f, invRate);
             const float nz = voice.noise.next();
             voice.lp += hp * (nz - voice.lp);
-            const float y = b * body * te + (nz - voice.lp) * snappy * ne;
+            const float y = b * body * te + 1.5f * voice.aux.band (nz) * snappy * crack + (nz - voice.lp) * snappy * ne;
             out[i] = driveOf (y, drive);
             te *= tc;
             ne *= nc;
             pe *= pc;
+            crack *= crackCoef;
         }
-        return te < silent && ne < silent;
+        return te < silent && ne < silent && crack < silent;
     }
 
-    // CP: BURSTS of band-passed noise SPREAD apart, the last decaying over DECAY, and ROOM's longer, darker tail.
+    // CP: BURSTS of band-passed noise SPREAD apart, chopping up in level, the last decaying over DECAY, and
+    // ROOM's longer, airier tail.
     bool renderCp (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
         const int bursts = (int) p.v[0];
@@ -1139,19 +1153,20 @@ private:
             voice.cacheF[0] = std::exp (-1.0f / (std::max (0.0005f, 0.3f * p.v[1]) * rate));
             voice.cacheF[1] = dsp::decayCoef (tail, rate);
             voice.cacheF[2] = dsp::decayCoef (3.0f * tail + 0.2f, rate);
-            voice.cacheF[3] = dsp::onePole (p.v[3] * 0.6f, rate);
-            voice.aux.set (p.v[3], 0.3f + 0.65f * p.v[4], rate);
+            voice.cacheF[3] = dsp::onePole (p.v[3], rate);
+            voice.aux.set (p.v[3], 0.55f + 0.4f * p.v[4], rate);
         }
         const uint32_t spread = voice.cacheI[0];
         const float burstCoef = voice.cacheF[0], lastCoef = voice.cacheF[1], roomCoef = voice.cacheF[2], roomLp = voice.cacheF[3];
         const float room = p.v[5] * 0.6f;
         float& env = voice.e[0];
         float& roomEnv = voice.e[1];
+        static constexpr float chop[4] = { 0.55f, 0.75f, 0.9f, 1.0f }; // bursts chop up in level
         for (uint32_t i = 0; i < n; ++i)
         {
             if (voice.t >= voice.nextBurst && voice.burst <= bursts)
             {
-                env = 1.0f;
+                env = voice.burst <= 4 ? chop[voice.burst - 1] : 1.0f;
                 if (voice.burst == bursts) roomEnv = 1.0f;
                 ++voice.burst;
                 voice.nextBurst += spread;
@@ -1159,7 +1174,7 @@ private:
             const bool last = voice.burst > bursts;
             const float nz = voice.noise.next();
             voice.lp += roomLp * (nz - voice.lp);
-            out[i] = 1.8f * voice.aux.band (nz) * env + 1.4f * voice.lp * room * roomEnv;
+            out[i] = 1.8f * voice.aux.band (nz) * env + 0.4f * (nz - voice.lp) * room * roomEnv;
             env *= last ? lastCoef : burstCoef;
             roomEnv *= roomCoef;
             ++voice.t;
@@ -1202,8 +1217,8 @@ private:
         return env < silent;
     }
 
-    // CY/CB: a cymbal (six squares, RING their ring-modulated pairs, long, high passed) or a cowbell (two squares
-    // through a band pass, RING its sharpness).
+    // CY/CB: a cymbal (six squares, RING their ring-modulated pairs fading back to the wash first, long, high
+    // passed) or a cowbell (two squares through a band on 540 Hz, RING its sharpness, FILTER a post high pass).
     bool renderCyCb (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
         const bool bell = p.v[0] >= 0.5f;
@@ -1220,16 +1235,19 @@ private:
                 voice.cacheI[1] = dsp::step (800.0f * scale, invRate);
                 voice.cacheF[0] = dsp::decayCoef (0.02f * std::pow (50.0f, p.knob[2]), rate);
                 voice.cacheF[1] = std::exp (-1.0f / (0.006f * rate));
-                voice.aux.set (std::min (p.v[4] * 0.25f, 4000.0f) * scale, 0.5f + 0.45f * ring, rate);
+                voice.cacheF[2] = dsp::onePole (p.v[4], rate);
+                voice.aux.set (540.0f * scale, 0.5f + 0.45f * ring, rate);
             }
             const uint32_t i0 = voice.cacheI[0], i1 = voice.cacheI[1];
-            const float coef = voice.cacheF[0], pc = voice.cacheF[1];
+            const float coef = voice.cacheF[0], pc = voice.cacheF[1], hp = voice.cacheF[2];
             for (uint32_t i = 0; i < n; ++i)
             {
                 const float x = ((voice.ph[0] & 0x80000000u) ? 0.5f : -0.5f) + ((voice.ph[1] & 0x80000000u) ? 0.5f : -0.5f);
                 voice.ph[0] += i0;
                 voice.ph[1] += i1;
-                out[i] = 0.9f * voice.aux.band (x) * env * (0.7f + 0.6f * ping);
+                const float rung = voice.aux.band (x);
+                voice.lp += hp * (rung - voice.lp);
+                out[i] = 1.1f * (rung - voice.lp) * env * (0.7f + 0.6f * ping);
                 env *= coef;
                 ping *= pc;
             }
@@ -1240,11 +1258,13 @@ private:
         {
             const float scale = std::exp2 (p.v[1]) * pitchRatio;
             for (int k = 0; k < 6; ++k) voice.cacheI[k] = dsp::step (380.0f * ratios[k] * scale, invRate);
-            voice.cacheF[0] = dsp::decayCoef (0.2f * std::pow (30.0f, p.knob[2]), rate);
+            const float decay = 0.2f * std::pow (30.0f, p.knob[2]);
+            voice.cacheF[0] = dsp::decayCoef (decay, rate);
+            voice.cacheF[1] = dsp::decayCoef (0.15f * decay, rate);
             voice.aux.set (p.v[4], 0.15f, rate);
         }
         const uint32_t* inc = voice.cacheI;
-        const float coef = voice.cacheF[0];
+        const float coef = voice.cacheF[0], brightCoef = voice.cacheF[1];
         for (uint32_t i = 0; i < n; ++i)
         {
             float s[6];
@@ -1255,9 +1275,11 @@ private:
             }
             const float sum = (s[0] + s[1] + s[2] + s[3] + s[4] + s[5]) * (1.0f / 6.0f);
             const float rm = (s[0] * s[1] + s[2] * s[3] + s[4] * s[5]) * (1.0f / 3.0f);
-            const float x = sum * (1.0f - ring) + rm * ring + 0.1f * voice.noise.next();
+            const float ringNow = ring * (0.3f + 0.7f * ping); // the sizzle fades back to the wash first
+            const float x = sum * (1.0f - ringNow) + rm * ringNow + 0.1f * voice.noise.next();
             out[i] = 1.4f * voice.aux.high (x) * env;
             env *= coef;
+            ping *= brightCoef;
         }
         return env < silent;
     }

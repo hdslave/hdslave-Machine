@@ -74,6 +74,13 @@ struct Noise
         s ^= s << 5;
         return (float) (int32_t) s * (1.0f / 2147483648.0f);
     }
+    uint32_t bits() // the same step, raw: deterministic phases and choices
+    {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        return s;
+    }
 };
 
 // A multiplier that falls to 1/1000 (-60 dB) in `seconds`.
