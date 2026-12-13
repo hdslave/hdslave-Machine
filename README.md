@@ -27,7 +27,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). For the SP-16 version see [the build and touchscreen guide](#sp-16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.1). Switch between 18 distinct synthesis and percussion engines on the fly:
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.3.0). Switch between 18 distinct synthesis and percussion engines on the fly:
 
 - **FM TONE:** an 8-voice, four-operator FM synthesizer with 8 algorithms and dedicated modulator envelopes.
 - **Seven drum machines:** BD, SD, CP, HH, CY/CB, EFM DRUM, and GND.
@@ -352,36 +352,35 @@ meant to keep the sound must leave them as they are; `make fingerprint-update` r
 
 | Patch | Instructions a block | Share of one core |
 |---|---|---|
-| Eight held FM voices with everything busy | 210,000 | about 4.4% |
-| An FM chord struck again each second, releasing the last | 87,000 | about 1.8% |
-| A busy KIT groove | 45,000 | about 0.9% |
+| Eight held FM voices with everything busy | 226,000 | about 4.7% |
+| An FM chord struck again each second, releasing the last | 94,000 | about 2.0% |
+| A busy KIT groove | 49,000 | about 1.0% |
 | Silence | 3,000 | about 0.06% |
 
-With eight voices each (the filter on), the second barrage runs from 2.4% to 3.6% of a core:
+With eight voices each (the filter on), the second barrage runs from 2.4% to 3.5% of a core:
 
 | Machine | Share of one core |
 |---|---|
 | GENDY | 2.4% |
-| PULSAR | 2.6% |
-| TERRAIN | 2.9% |
-| ORGAN | 3.0% |
-| VOX | 3.1% |
-| PLUCK | 3.2% |
-| PHASE | 3.3% |
-| MODAL | 3.6% |
+| PULSAR | 2.5% |
+| TERRAIN | 2.8% |
+| ORGAN | 2.8% |
+| PLUCK | 2.8% |
+| VOX | 3.0% |
+| PHASE | 3.2% |
+| MODAL | 3.5% |
 
-KICK hitting every sixteenth takes 0.55%.
+KICK hitting every sixteenth takes 0.4%.
 
 The page costs the audio thread nothing but a 128-sample copy a block. On the screen thread, a full repaint is about
 390,000 instructions (TERRAIN's surface about 480,000), so 0.2–0.3 ms on the MPC. The plug-in asks for at most 30
 paints a second, and only while something moves; most of them redraw just the meters and the scope.
 
-Data values, the shared section's coefficients, FM TONE's steps and MODAL's modes (only their tuning follows a pitch
-LFO) are worked out again only when what they come from changes. Cut into 1-frame host blocks (`build/bench flood`,
-ORGAN's eight held voices, callgrind per 128 samples), the same sound takes 559,826 instructions (about 11.7% of a
-core) against 137,179 in 128-frame blocks, so per-fragment work dominates there; without the per-voice coefficient
-cache it measured 730,542. The cache removes about a quarter in that shape, against about 3.6% in steady blocks
-(142,353 to 137,179).
+Data values, the shared section's coefficients, FM TONE's steps, PULSAR's pulse rate, PLUCK's loop corrections
+and MODAL's modes (only their tuning follows a pitch LFO) are worked out again only when what they come from
+changes, and the shared filter keeps its coefficients while its cutoff and resonance hold. Cut into 1-frame host
+blocks (`build/bench flood`, ORGAN's eight held voices, callgrind per 128 samples), the same sound takes 553,500
+instructions (about 11.5% of a core) against 133,929 in 128-frame blocks, so per-fragment work dominates there.
 
 ## Install
 
