@@ -69,7 +69,7 @@ random-18 f8afbf54dbdfb4b9
 random-19 1cdc77bb4f02b70d
 random-20 bf5278e18e4e24ed
 random-21 e24e03f2014ec4e1
-random-22 1aedfeb1276413bb
+random-22 fe59bec3f536a7b2
 random-23 9fb328718d80f45d
 preset-terrain-drone 20b1dcc43123ec99
 preset-terrain-bass 94e76079809277e5
@@ -87,8 +87,8 @@ preset-pulsar-rhythm 5e81e21b6c4b4e9d
 preset-pulsar-formant c5c07388e5e8d09d
 preset-drawbar-organ 562a55ed525c7995
 preset-full-organ 1244eccf8835f2f9
-preset-resonator-kick 7bc286c34ec57a41
-preset-boom-kick c4c1be25ee177b25
+preset-resonator-kick e72cf1cd59680925
+preset-boom-kick 43387d92cb98567d
 machine-9 e7fc00639531ce35
 machine-10 30c49a51f9a4327d
 machine-11 b99cd0a176b37d11
@@ -97,5 +97,5 @@ machine-13 213ac77f6b64e63d
 machine-14 ee5a060fe3d31f61
 machine-15 fa639e2a119b18a1
 machine-16 a7d57e87a7d2fef5
-machine-17 95ed55c0ebf26eed
-kit-explorer 2972519dd73fcab9
+machine-17 b52945bf375566b1
+kit-explorer e0b1f07632f5fd55

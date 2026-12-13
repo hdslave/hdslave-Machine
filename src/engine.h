@@ -1851,7 +1851,7 @@ private:
         {
             const float cut = std::min (std::max (pitch * dsp::exp2Fast (bend * be), 10.0f), rate * 0.45f);
             const float g = std::tan (dsp::pi * cut / rate);
-            const float k = 2.0f - 1.97f * (1.0f - std::min (0.01f, cut * 2.0f / rate));
+            const float k = 0.008f + std::min (0.02f, cut * 2.0f / rate); // barely damped, faster up high
             voice.cacheF[4] = 1.0f / (1.0f + g * (g + k));
             voice.cacheF[5] = g * voice.cacheF[4];
             voice.cacheF[6] = g * voice.cacheF[5];
@@ -1871,8 +1871,11 @@ private:
             const float v3 = x - ic2;
             const float v1 = a1 * ic1 + a2 * v3;
             const float v2 = ic2 + a2 * ic1 + a3 * v3;
-            ic1 = dsp::softClip (2.0f * v1 - ic1); // the loop saturates: the ring holds at full level
-            ic2 = dsp::softClip (2.0f * v2 - ic2);
+            // Hard-limited states: transparent below full level, so the ring sustains (a soft clip here would
+            // eat a little every sample and strangle it).
+            const float s1 = 2.0f * v1 - ic1, s2 = 2.0f * v2 - ic2;
+            ic1 = s1 < -1.2f ? -1.2f : s1 > 1.2f ? 1.2f : s1;
+            ic2 = s2 < -1.2f ? -1.2f : s2 > 1.2f ? 1.2f : s2;
             float y = v2 * amp;
             y = dsp::softClip (y * driveGain) * makeup;
             voice.lp += tone * (y - voice.lp);

@@ -182,9 +182,9 @@ KICK's Data I is TONE and its Data J is ACCENT. EFM DRUM's Data I is MFB.
 - **ORGAN:** eight drawbars, 0–8 each, 3 dB a step. They come from one phase, so they stay locked, plus a key click.
   The LFO on PITCH is its vibrato.
 - **KICK:** a low-pass resonator at the edge of self-oscillation, struck by a pulse (COLOUR from a clean click
-  to a noisy burst, PULSE its level; PULSE at 0 stays silent). Its loop saturates, so the ring holds at full level
-  while its PITCH bends down from BEND octaves over TIME. Then come the amp (ATTACK, DECAY), DRIVE and TONE.
-  ACCENT sets how far the velocity reaches and how hard it pushes the drive.
+  to a noisy burst, PULSE its level; PULSE at 0 stays silent). Its hard-limited states hold the ring at full
+  level while its PITCH bends down from BEND octaves over TIME. Then come the amp (ATTACK, DECAY), DRIVE and
+  TONE. ACCENT sets how far the velocity reaches and how hard it pushes the drive.
 - **On their own,** the new machines follow the note, eight at once:
   - TERRAIN, PHASE, VOX, MODAL, PLUCK, GENDY, PULSAR and ORGAN use AMP RELEASE when you lift a pad, like FM TONE.
   - KICK plays one hit at a time, PITCH at C2 and the note moving it from there.
