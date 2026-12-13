@@ -1111,7 +1111,6 @@ void hostCopies()
     m.setup ({ { "Machine", 2 } });          // to another machine: its own defaults
     CHECK (std::fabs (m.value ("Data A") - 0.4) < 1e-6);
     Instance fm;
-    fm.setup ({ { "FM A Level", 0.0 }, { "FM B Level", 0.0 } }); // a pure sine: the choke test is about pitch, not timbre
     fm.render (0.3, { { 0, At::on, 60, 1.0 }, { 0, At::on, 67, 1.0 } }, l, r);
     Events e;
     e.list.push_back ({});
@@ -1129,7 +1128,7 @@ void hostCopies()
     OutEvents ignored;
     p.out_events = &ignored.out;
     fm.plugin->process (fm.plugin, &p);
-    CHECK (std::fabs (frequency (l2, 1200, 4800, 48000) - 392.0) < 4.0); // 60 choked, 67 (G4) sounding
+    CHECK (std::fabs (48000.0 / period (l2, 1200, 2400, 90, 160) - 392.0) < 8.0); // 60 choked, 67 (G4) sounding, FM on
 }
 
 // 0.2.1: the values Machine sets itself (a new machine's Data reset, a Data value told back after one) survive a host
@@ -1793,6 +1792,28 @@ void blockSizes()
     }
 }
 
+// The drums and KIT too: same output at 1, 37, 128 and 4096 frames a block.
+void blockSizesDrums()
+{
+    for (int machine = 1; machine <= 8; ++machine)
+    {
+        std::vector<At> events { { 0, At::on, 60, 1.0 }, { 5000, At::on, 62, 0.7 }, { 9000, At::param, 0, 0.7, "Data B" },
+                                 { 12000, At::on, 64, 0.9 }, { 20000, At::off, 60 } };
+        uint64_t first = 0;
+        for (uint32_t block : { 128u, 1u, 37u, 4096u })
+        {
+            Instance m;
+            m.setup ({ { "Machine", (double) machine } });
+            std::vector<float> l, r;
+            m.render (1.0, events, l, r, block);
+            const uint64_t h = hash (l, r);
+            if (block == 128u) first = h;
+            else if (h != first) std::printf ("FAIL %s differs at block %u\n", machines[machine], block), ++failures;
+            ++checks;
+        }
+    }
+}
+
 // The second barrage too: their slower changes (TERRAIN's spin and drift, MODAL's modes, PLUCK's line, GENDY's walks,
 // PULSAR's pulses) on the same grid whatever the blocks.
 void blockSizesBarrage()
@@ -2335,6 +2356,7 @@ int main (int argc, char** argv)
     reviewFixes();
     sameFrameReview();
     blockSizes();
+    blockSizesDrums();
     blockSizesBarrage();
     fuzz();
     entry->deinit();

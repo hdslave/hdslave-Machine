@@ -124,7 +124,8 @@ struct Voice
     float cacheF[10] {};
     uint32_t cacheI[8] {};
     uint8_t cacheKind = 255;
-    uint32_t filterKeyC = 0xFFFFFFFFu, filterKeyR = 0xFFFFFFFFu; // the shared filter's last (cutoff, reso) bits
+    uint32_t filterKeyC = 0, filterKeyR = 0; // the shared filter's last (cutoff, reso) bits, once filterKeyed
+    bool filterKeyed = false;
     float pluckKey[4] {}; // PLUCK's last (hz, damping, stiff, t60): its slow math runs again only when these move
 };
 
@@ -834,11 +835,12 @@ private:
                 uint32_t cb, rb; // Svf::set is pure: the same (cutoff, reso) sets the same coefficients
                 std::memcpy (&cb, &cutoff, 4);
                 std::memcpy (&rb, &reso, 4);
-                if (cb != voice.filterKeyC || rb != voice.filterKeyR)
+                if (! voice.filterKeyed || cb != voice.filterKeyC || rb != voice.filterKeyR)
                 {
                     voice.filter.set (cutoff, reso, rate);
                     voice.filterKeyC = cb;
                     voice.filterKeyR = rb;
+                    voice.filterKeyed = true;
                 }
             }
             if (wasBypassed && ! voice.filterBypass) voice.prime = true;
@@ -1541,16 +1543,6 @@ private:
         }
     }
 
-    // LENGTH, VOX's and PULSAR's own decay (its top INF: held until note-off): its envelope and its fall a sample.
-    // True for INF.
-    bool lengthEnvelope (Voice& voice, const Patch& p, float*& env, float& coef)
-    {
-        const bool inf = p.knob[7] >= infAbove;
-        env = &voice.e[1];
-        coef = inf ? 1.0f : dsp::decayCoef (std::max (0.005f, p.v[7]), rate);
-        return inf;
-    }
-
     // VOX: VOSIM. Each period starts PULSES sin^2 pulses at a formant, each P DECAY softer, then silence; two such
     // (VOWEL's formants, moved by SHIFT and swept by F ENV) make a vowel.
     bool renderVox (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
@@ -1566,7 +1558,7 @@ private:
         for (int k = 1; k < 8; ++k) level[k] = level[k - 1] * (1.0f - 0.95f * p.knob[4]);
         const float fenv = p.v[5] * 3.0f;
         const float step1 = form1 * p.v[2] * invRate, step2 = form2 * p.v[2] * invRate;
-        const bool inf = p.knob[7] >= infAbove; // LENGTH's top, as lengthEnvelope has it
+        const bool inf = p.knob[7] >= infAbove; // LENGTH's top INF: held until note-off
         if (coefStale (voice, p))
         {
             voice.cacheI[0] = dsp::step (voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f), invRate);
@@ -1956,7 +1948,7 @@ private:
                 static constexpr float burst[4] = { 1.0f, 0.5f, -0.25f, 0.1f };
                 const float impulse = voice.t < 4 ? burst[voice.t] : 0.0f;
                 voice.lp += ia * (impulse - voice.lp);
-                y = voice.lp / denom; // peak 1.0 by construction, whatever PITCH
+                y = voice.lp / denom; // first sample 1.0; the burst stacks to ~1.5 when PITCH is low
                 ++voice.t;
             }
             out[i] = y * ae;

@@ -151,11 +151,11 @@ KICK's Data I is TONE and its Data J is ACCENT. EFM DRUM's Data I is MFB.
   only while the pitch falls.
 - SD's body is three partials dropping an octave, with a 2.5 kHz crack up front and the high-passed noise behind.
 - CP's bursts chop up in level, and its room tail is an airy high-passed wash.
-- HH and CY/CB start their oscillators at random phases, like a free-running bank; HH's METAL defaults to full.
+- HH and CY/CB start their oscillators with fresh phases each hit, like a free-running bank; HH's METAL defaults to full.
 - CB's band tracks its 540 Hz partial with FILTER a post high pass; CY's ring-modulated sizzle fades first.
 - EFM DRUM's modulator feeds back into itself (MFB, Data I), and its noise is high-passed at four times PITCH.
 - GND's sine sweep runs over its own 60 ms; its noise is low-passed at PITCH and its click is a short burst
-  darkened by PITCH, peaking at full scale whatever PITCH.
+  darkened by PITCH, peaking near full scale (higher when PITCH is low).
 
 **The second barrage**
 - **TERRAIN:** a point orbits a surface once a period (RIPPLE, SADDLE, LATTICE, DUNE, KNOT or CRATER), on an

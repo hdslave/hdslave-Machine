@@ -145,6 +145,15 @@ std::vector<Scenario> scenarios()
         s.seconds = 4.5;
         list.push_back (s);
     }
+    for (const auto& [name, shape] : { std::pair { "pulsar-shape-saw", 0.5 }, { "pulsar-shape-noise", 0.9 } })
+    {
+        Scenario s;
+        s.name = name;
+        s.values = { { "Machine", 15 }, { "Data D", shape } };
+        s.events = chordEvents (0, { 60 }, 40000);
+        s.seconds = 2.0;
+        list.push_back (s);
+    }
     return list;
 }
 } // namespace

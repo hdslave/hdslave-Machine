@@ -99,3 +99,5 @@ machine-15 ec936c3b16e86d85
 machine-16 8849d6e2b75f41d9
 machine-17 fe9b8285e8ec71c9
 kit-explorer 1c28816fa68c897d
+pulsar-shape-saw 37c67548b4909d09
+pulsar-shape-noise 8b66774dce96cec1
