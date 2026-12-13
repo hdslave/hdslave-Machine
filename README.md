@@ -112,7 +112,7 @@ whatever the machine: CLAP lets a plug-in change its defaults only while it is o
 | ORGAN | 16' | 5 1/3' | 8' | 4' | 2 2/3' | 2' | 1 3/5' | 1 1/3' |
 | KICK | PITCH | BEND | TIME | DECAY | ATTACK | COLOUR | PULSE | DRIVE |
 
-KICK's Data I is TONE and its Data J is ACCENT.
+KICK's Data I is TONE and its Data J is ACCENT. EFM DRUM's Data I is MFB.
 
 **FM TONE**
 - **Operators:** C, A, B1 and B2.
@@ -153,6 +153,9 @@ KICK's Data I is TONE and its Data J is ACCENT.
 - CP's bursts chop up in level, and its room tail is an airy high-passed wash.
 - HH and CY/CB start their oscillators at random phases, like a free-running bank; HH's METAL defaults to full.
 - CB's band tracks its 540 Hz partial with FILTER a post high pass; CY's ring-modulated sizzle fades first.
+- EFM DRUM's modulator feeds back into itself (MFB, Data I), and its noise is high-passed at four times PITCH.
+- GND's sine sweep runs over its own 60 ms; its noise is low-passed at PITCH and its click is a short burst
+  darkened by PITCH, peaking at full scale whatever PITCH.
 
 **The second barrage**
 - **TERRAIN:** a point orbits a surface once a period (RIPPLE, SADDLE, LATTICE, DUNE, KNOT or CRATER), on an

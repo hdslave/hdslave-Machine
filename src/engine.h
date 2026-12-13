@@ -1284,16 +1284,18 @@ private:
         return env < silent;
     }
 
-    // EFM DRUM: a carrier at PITCH (swept down by SWEEP over P DECAY) modulated by an operator at RATIO, its INDEX
-    // falling over I DECAY, the level over A DECAY; NOISE on top.
+    // EFM DRUM: a carrier at PITCH (swept down by SWEEP over P DECAY) modulated by a feedbacking operator at
+    // RATIO (MFB its snarl), its INDEX falling over I DECAY, the level over A DECAY; shaped NOISE on top.
     bool renderEfm (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
         const float f0 = p.v[0] * pitchRatio, ratio = p.v[1], index = p.knob[2] * p.knob[2] * fmIndexTurns, sweep = p.v[6];
+        const float fb = p.knob[8] * p.knob[8] * 2.0f;
         if (coefStale (voice, p))
         {
             voice.cacheF[0] = std::exp (-1.0f / (std::max (0.0005f, p.v[3]) * rate));
             voice.cacheF[1] = dsp::decayCoef (std::max (0.002f, p.v[4]), rate);
             voice.cacheF[2] = dsp::decayCoef (std::max (0.005f, p.v[5]), rate);
+            voice.aux.set (std::min (f0 * 4.0f, 12000.0f), 0.2f, rate);
         }
         const float pc = voice.cacheF[0], ic = voice.cacheF[1], ac = voice.cacheF[2];
         const float noise = p.v[7];
@@ -1303,8 +1305,9 @@ private:
         for (uint32_t i = 0; i < n; ++i)
         {
             const float hz = f0 * dsp::exp2Fast (sweep * pe);
-            const float m = dsp::sine (voice.ph[1]) * index * ie;
-            out[i] = (dsp::sine (voice.ph[0] + dsp::turns (m)) + noise * voice.noise.next()) * ae;
+            const float m = dsp::sine (voice.ph[1] + dsp::turns (fb * voice.y1)) * index * ie;
+            voice.y1 = m;
+            out[i] = (dsp::sine (voice.ph[0] + dsp::turns (m)) + noise * voice.aux.high (voice.noise.next())) * ae;
             voice.ph[0] += dsp::step (hz, invRate);
             voice.ph[1] += dsp::step (hz * ratio, invRate);
             pe *= pc;
@@ -1865,7 +1868,8 @@ private:
         return voice.st[5] != 0.0f && amp < silent && pe < silent;
     }
 
-    // GND: a sine (swept down by SWEEP), noise coloured by PITCH, or one click shaped by PITCH, each over DECAY.
+    // GND: a sine (swept down by SWEEP over its own 60 ms), noise low-passed at PITCH, or a shaped click
+    // darkened by PITCH, each over DECAY.
     bool renderGnd (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
         const int source = (int) p.v[0];
@@ -1874,12 +1878,20 @@ private:
         {
             const float decay = std::max (0.002f, p.v[2]);
             voice.cacheF[0] = dsp::decayCoef (decay, rate);
-            voice.cacheF[1] = std::exp (-1.0f / (std::max (0.0005f, 0.3f * decay) * rate));
-            voice.cacheF[2] = dsp::onePole (source == 2 ? hz * 4.0f : hz * 2.0f, rate);
-            voice.cacheF[3] = std::max (voice.cacheF[2], 1e-4f);
-            voice.cacheF[4] = std::min (4.0f, 1.5f / std::sqrt (voice.cacheF[3])); // the noise's make-up, once not a sample
+            voice.cacheF[1] = std::exp (-1.0f / (0.06f * rate));
+            if (source == 1)
+            {
+                voice.aux.set (hz, 0.0f, rate);
+                voice.cacheF[4] = std::min (12.0f, 1.5f / std::sqrt (std::max (dsp::onePole (hz, rate), 1e-4f)));
+            }
+            else if (source == 2)
+            {
+                voice.cacheF[2] = dsp::onePole (hz * 4.0f, rate);
+                voice.cacheF[3] = std::max (voice.cacheF[2], 1e-4f);
+            }
         }
-        const float ac = voice.cacheF[0], pc = voice.cacheF[1], a = voice.cacheF[2], denom = voice.cacheF[3], noiseGain = voice.cacheF[4];
+        const float ac = voice.cacheF[0], pc = voice.cacheF[1], ia = voice.cacheF[2], denom = voice.cacheF[3];
+        const float noiseGain = voice.cacheF[4]; // the noise's make-up: about the same level at any PITCH
         float& ae = voice.e[0];
         float& pe = voice.e[1];
         for (uint32_t i = 0; i < n; ++i)
@@ -1892,14 +1904,14 @@ private:
             }
             else if (source == 1)
             {
-                voice.lp += a * (voice.noise.next() - voice.lp);
-                y = voice.lp * noiseGain;
+                y = noiseGain * voice.aux.low (voice.noise.next());
             }
             else
             {
-                const float impulse = voice.t == 0 ? 1.0f : 0.0f;
-                voice.lp += a * (impulse - voice.lp);
-                y = voice.lp / denom;
+                static constexpr float burst[4] = { 1.0f, 0.5f, -0.25f, 0.1f };
+                const float impulse = voice.t < 4 ? burst[voice.t] : 0.0f;
+                voice.lp += ia * (impulse - voice.lp);
+                y = voice.lp / denom; // peak 1.0 by construction, whatever PITCH
                 ++voice.t;
             }
             out[i] = y * ae;

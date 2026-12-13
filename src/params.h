@@ -176,7 +176,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "I DECAY", Unit::seconds, 0, 0, Curve::linear, 0.45f, 0, nullptr },
       { "A DECAY", Unit::seconds, 0, 0, Curve::linear, 0.62f, 0, nullptr },
       { "SWEEP", Unit::octaves, 0, 5, Curve::linear, 0.3f, 0, nullptr },
-      { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
+      { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
+      { "MFB", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
     { // GND: the plain sources
       { "SOURCE", Unit::choice, 0, 2, Curve::linear, 0.0f, 3, gndSources },
       { "PITCH", Unit::hz, 20, 5000, Curve::exp, 0.3f, 0, nullptr },

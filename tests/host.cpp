@@ -763,6 +763,31 @@ void drums (const char* out)
     sd.setup ({ { "Machine", 2 }, { "Data D", 0.0 }, { "Data E", 0.6 } }); // SNAPPY off, BODY on
     sd.render (1.0, { { 0, At::on, 60, 1.0 } }, l, r);
     CHECK (std::fabs (period (l, 1200, 3600, 240, 320) - 48000.0 / (90.0 * std::pow (5.0, 0.4))) < 8.0);
+
+    // EFM DRUM: MFB feeds the modulator back into itself (nothing at 0, snarling up high).
+    auto efmHit = [] (double mfb) {
+        Instance e;
+        e.setup ({ { "Machine", 6 }, { "Data I", mfb } });
+        std::vector<float> ll, rr;
+        e.render (1.0, { { 0, At::on, 60, 1.0 } }, ll, rr);
+        return ll;
+    };
+    const auto mfb0 = efmHit (0.0), mfbMid = efmHit (0.5), mfbFull = efmHit (1.0);
+    CHECK (mfbMid != mfb0 && mfbFull != mfb0 && mfbFull != mfbMid);
+    for (const auto& hit : { mfb0, mfbMid, mfbFull }) CHECK (finite (hit) && peak (hit) < 2.0);
+    std::printf ("  efm mfb 0/mid/full peaks %.3f %.3f %.3f\n", peak (mfb0), peak (mfbMid), peak (mfbFull));
+
+    // GND: the low-passed noise and the shaped click are bounded and end (SOURCE is a 3-choice knob).
+    for (const auto& mode : { 0.5, 1.0 }) // NOISE, IMPULSE
+    {
+        Instance g;
+        g.setup ({ { "Machine", 7 }, { "Data A", mode } });
+        std::vector<float> ll, rr;
+        g.render (2.0, { { 0, At::on, 60, 1.0 } }, ll, rr);
+        CHECK (finite (ll) && peak (ll) > 0.05 && peak (ll) < 2.5);
+        CHECK (peak (ll, 80000) < 0.001);
+        std::printf ("  gnd %s peak %.3f\n", mode == 0.5 ? "noise" : "impulse", peak (ll));
+    }
 }
 
 void kit (const char* out)
