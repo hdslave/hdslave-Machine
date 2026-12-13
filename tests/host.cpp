@@ -593,13 +593,22 @@ void fmTone (const char* out)
     CHECK (std::fabs (rms (l, 4800, 20000) / half - 2.0) < 0.05);
     letGo (60);
 
-    // FM ENV A: the modulator brightens the tone, then falls back to END.
-    m.setup ({ { "FM A Level", 0.8 }, { "Data A", 0.0 }, { "FM A Decay", 0.45 }, { "FM A End", 0.0 } });
+    // FM ENV A: the modulator brightens the tone, then falls back to END (a finite AMP DECAY: with INF, below, it holds).
+    m.setup ({ { "FM A Level", 0.8 }, { "Data A", 0.0 }, { "FM A Decay", 0.45 }, { "FM A End", 0.0 }, { "Amp Decay", 0.9 } });
     m.render (2.0, { { 0, At::on, 57, 1.0 } }, l, r);
     const double early = crossingRate (l, 0, 960, 48000), late = crossingRate (l, 72000, 96000, 48000);
     CHECK (early > late * 1.5);
     CHECK (std::fabs (late - 220.0) < 3.0); // A's level down to END 0: a plain sine again
     letGo (57);
+
+    // With AMP DECAY at INF the note is held: FM ENV holds its peak until the key goes, then falls to END.
+    m.setup ({ { "FM A Level", 0.8 }, { "Data A", 0.0 }, { "FM A Decay", 0.45 }, { "FM A End", 0.0 }, { "Amp Decay", 1.0 } });
+    m.render (2.0, { { 0, At::on, 57, 1.0 } }, l, r);
+    const double heldEarly = crossingRate (l, 0, 960, 48000), heldLate = crossingRate (l, 72000, 96000, 48000);
+    CHECK (heldLate > heldEarly * 0.5); // still bright while held
+    CHECK (std::fabs (heldLate - 220.0) > 10.0); // not yet a plain sine
+    m.render (1.0, { { 0, At::off, 57 } }, l, r);
+    CHECK (std::fabs (crossingRate (l, 4800, 9600, 48000) - 220.0) < 5.0); // let go: down to END 0 while RELEASE fades
 
     // Every algorithm sounds, stays bounded, and differs from the others.
     std::set<uint64_t> sounds;
@@ -613,6 +622,22 @@ void fmTone (const char* out)
         m.render (1.0, { { 0, At::off, 48 }, { 0, At::off, 55 } }, l, r);
     }
     CHECK (sounds.size() == 8);
+
+    // HARM-: the carrier; HARM+: A and B1 (B2 untouched). ALGO 8 hears every operator, unmodulated, so MIX
+    // picks the carrier alone or the modulators.
+    auto harmNote = [] (double harm, double mix) {
+        Instance h;
+        h.setup ({ { "FM A Level", 1.0 }, { "FM B Level", 1.0 }, { "Data A", 1.0 }, { "Data E", harm }, { "Data H", mix } });
+        std::vector<float> ll, rr;
+        h.render (0.5, { { 0, At::on, 69, 1.0 } }, ll, rr);
+        return ll;
+    };
+    const auto centreC = harmNote (0.5, 0.0), plusC = harmNote (1.0, 0.0), minusC = harmNote (0.0, 0.0);
+    CHECK (plusC == centreC);  // HARM+ leaves the carrier alone
+    CHECK (minusC != centreC); // HARM- bends it
+    const auto centreM = harmNote (0.5, 1.0), plusM = harmNote (1.0, 1.0), minusM = harmNote (0.0, 1.0);
+    CHECK (minusM == centreM); // HARM- leaves the modulators alone
+    CHECK (plusM != centreM);  // HARM+ bends A and B1
 
     // Polyphony: ten keys at once sound as eight; nothing breaks.
     std::vector<At> chord;
@@ -1009,6 +1034,7 @@ void hostCopies()
     m.setup ({ { "Machine", 2 } });          // to another machine: its own defaults
     CHECK (std::fabs (m.value ("Data A") - 0.4) < 1e-6);
     Instance fm;
+    fm.setup ({ { "FM A Level", 0.0 }, { "FM B Level", 0.0 } }); // a pure sine: the choke test is about pitch, not timbre
     fm.render (0.3, { { 0, At::on, 60, 1.0 }, { 0, At::on, 67, 1.0 } }, l, r);
     Events e;
     e.list.push_back ({});

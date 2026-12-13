@@ -116,9 +116,10 @@ KICK's Data I is TONE and its Data J is ACCENT.
 
 **FM TONE**
 - **Operators:** C, A, B1 and B2.
-  - RATIO C, A and B set their frequencies against the note; B1 and B2 share RATIO B.
-  - DETUNE moves A up and the Bs down by up to 25 cents.
-  - HARM bends the carrier's wave (+) or the modulators' (−) toward richer shapes.
+  - RATIO C and A set their frequencies against the note. RATIO B sets a B1/B2 pair: B2 sweeps the ratios
+    while B1 follows at half its step, so most positions are inharmonic pairs (0.50/1.00 at the default).
+  - DETUNE moves A up and B2 down by up to 25 cents, gently at first and stronger past the middle; B1 stays.
+  - HARM bends the carrier's wave (−) or A and B1's (+) toward richer shapes; B2 stays a sine.
   - FDBK feeds B2 back into itself.
 - **Algorithms** (who modulates whom):
 
@@ -133,11 +134,13 @@ KICK's Data I is TONE and its Data J is ACCENT.
   | 7 | (A + B1 + B2) → C | C |
   | 8 | none | all four |
 
-- **MIX** blends C's output with the other heard operators (or, where only C is heard, A's).
+- **MIX** blends C's output with the other heard operators (or, where only C is heard, A's); each end mutes
+  the other side exactly.
 - **FM ENV** (eight more parameters, FM TONE's alone) shapes the modulators' levels:
-  - A's envelope sets A's level; B's sets B1 and B2's.
-  - Each rises over ATK, falls to END over DEC and stays there.
-  - LEV is how deep it goes.
+  - A's envelope sets A's level; B's sets B1 and B2's through a crossfade: B1 alone, across to B2, then both.
+  - Each rises over ATK, falls to END over DEC and stays there; with AMP DECAY at INF it holds its peak while
+    the note is held and falls to END when the key goes.
+  - LEV is how deep it goes. High notes thin the index above C5, so they stay sweet where low notes growl.
 
 **The drums**
 - One hit at a time: a new one chokes the last over 3 ms.

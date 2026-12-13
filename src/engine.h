@@ -40,6 +40,9 @@ constexpr uint32_t polyphony = 8;    // a machine on the note (FM TONE, the seco
 constexpr uint32_t sub = 32;         // frames between the slower changes
 constexpr float silent = 1e-4f;      // -80 dB: an envelope this low has ended
 constexpr float fmIndexTurns = 1.5f; // FM TONE: A LEV / B LEV at full, a turn and a half of phase
+// FM TONE's B LEV crossfade, in the style of the Digitone's: B1 rises alone, B2 rises as B1 falls (they cross
+// halfway), then B1 returns beside B2.
+constexpr float fmBSeg1 = 43.0f / 127.0f, fmBSeg2 = 85.0f / 127.0f;
 constexpr float chokeSeconds = 0.003f;
 
 // One sound's Data as the machines use it, worked out each sub-block (KIT: one per slot).
@@ -107,6 +110,7 @@ struct Voice
     uint8_t fmStage[2] {};
     uint32_t fmInc[4] {};         // FM TONE's operators' steps this sub-block
     float fmGx = 1.0f, fmGy = 0.0f; // and MIX's two gains
+    float fmKt = 1.0f;              // key tracking: the index's thinning at this voice's pitch
     float y1 = 0.0f, y2 = 0.0f;
     float lp = 0.0f;
     uint32_t t = 0, nextBurst = 0;
@@ -476,6 +480,7 @@ private:
     float driveGain = 1.0f, driveMakeup = 1.0f;
     bool driving = false;
     float fmAtk[2] {}, fmDec[2] {}, fmEnd[2] {}, fmLev[2] {};
+    float fmBw[2] {}; // B LEV's B1/B2 depth in turns (the crossfade)
     // The shared section's coefficients worked out again only when one of its parameters (or the rate) changed.
     bool sharedDirty = true;
     float cutoffBase = 0.0f, volumeBase = 1.0f;
@@ -758,6 +763,13 @@ private:
                 fmEnd[k] = v[base + 2];
                 fmLev[k] = v[base + 3] * v[base + 3] * fmIndexTurns;
             }
+            const float bKnob = v[fmBLevel]; // B LEV morphs the B pair: B1 alone, across to B2, then both
+            const float b1Curve = bKnob < fmBSeg1 ? bKnob / fmBSeg1
+                                                 : bKnob < fmBSeg2 ? 1.0f - (bKnob - fmBSeg1) / (fmBSeg2 - fmBSeg1)
+                                                                   : (bKnob - fmBSeg2) / (1.0f - fmBSeg2);
+            const float b2Curve = bKnob < fmBSeg1 ? 0.0f : bKnob < fmBSeg2 ? (bKnob - fmBSeg1) / (fmBSeg2 - fmBSeg1) : 1.0f;
+            fmBw[0] = b1Curve * bKnob * bKnob * fmIndexTurns;
+            fmBw[1] = b2Curve * bKnob * bKnob * fmIndexTurns;
         }
         cutoffOct = cutoffBase + (dest == 1 ? 4.0f * l : 0.0f);
         volumeNow = volumeBase * lfoAmp;
@@ -977,19 +989,27 @@ private:
         const Algorithm& alg = algorithms[std::min (7, std::max (0, (int) p.v[0] - 1))];
         if (slow) // the operators' steps and MIX's gains: they change with the sub-block, not the sample
         {
-            const float detune = p.v[5] * 25.0f / 1200.0f; // DETUNE: up to 25 cents, A up and B down
+            const float detune = p.knob[5] * p.knob[5] * 25.0f / 1200.0f; // DETUNE: convex, A up and B2 down
             const float hz = voice.noteHz * pitchRatio;
+            const int bStep = (int) std::lround (p.knob[3] * (float) (ratioCount - 1)); // RATIO B: a B1/B2 pair
             voice.fmInc[0] = dsp::step (hz * p.v[1], invRate);
             voice.fmInc[1] = dsp::step (hz * p.v[2] * std::exp2 (detune), invRate);
-            voice.fmInc[2] = dsp::step (hz * p.v[3] * std::exp2 (-detune), invRate);
-            voice.fmInc[3] = dsp::step (hz * p.v[3] * std::exp2 (-0.5f * detune), invRate);
-            const float mixAngle = p.knob[7] * 0.5f * dsp::pi;
-            voice.fmGx = std::cos (mixAngle);
-            voice.fmGy = std::sin (mixAngle);
+            voice.fmInc[2] = dsp::step (hz * ratioTable[bStep / 2], invRate);
+            voice.fmInc[3] = dsp::step (hz * p.v[3] * std::exp2 (-detune), invRate);
+            voice.fmKt = hz > 523.2511f ? std::sqrt (523.2511f / hz) : 1.0f; // key tracking: thinner index up high
+            if (p.knob[7] <= 0.0f) voice.fmGx = 1.0f, voice.fmGy = 0.0f; // exact at the ends: each extreme mutes the other side
+            else if (p.knob[7] >= 1.0f) voice.fmGx = 0.0f, voice.fmGy = 1.0f;
+            else
+            {
+                const float mixAngle = p.knob[7] * 0.5f * dsp::pi;
+                voice.fmGx = std::cos (mixAngle);
+                voice.fmGy = std::sin (mixAngle);
+            }
         }
         const uint32_t* inc = voice.fmInc;
         const float harm = p.v[4];
-        const float carrierShape = harm > 0.0f ? harm : 0.0f, modShape = harm < 0.0f ? -harm : 0.0f;
+        const float carrierShape = harm < 0.0f ? -harm : 0.0f; // HARM-: the carrier; HARM+: A and B1 (B2 untouched)
+        const float modShape = harm > 0.0f ? harm : 0.0f;
         const float feedback = p.knob[6] * p.knob[6] * 0.25f;
         const float gx = voice.fmGx, gy = voice.fmGy;
         const float velIndex = 0.6f + 0.4f * voice.velocity;
@@ -1008,6 +1028,8 @@ private:
         uint32_t ph[4] = { voice.ph[0], voice.ph[1], voice.ph[2], voice.ph[3] };
         const uint32_t incL[4] = { inc[0], inc[1], inc[2], inc[3] };
         const float atk[2] = { fmAtk[0], fmAtk[1] }, end[2] = { fmEnd[0], fmEnd[1] }, dec[2] = { fmDec[0], fmDec[1] }, lev[2] = { fmLev[0], fmLev[1] };
+        // With AMP DECAY at INF the note is held: FM ENV holds its peak until the key goes, then falls to END.
+        const bool hold = ampInf && ! voice.choking && (! voice.released || voice.sustained);
         for (uint32_t i = 0; i < n; ++i)
         {
             for (int k = 0; k < 2; ++k) // FM ENV A and B: rise, then fall to END and stay
@@ -1017,19 +1039,20 @@ private:
                     env[k] += atk[k];
                     if (env[k] >= 1.0f) env[k] = 1.0f, stage[k] = 1;
                 }
-                else
+                else if (! hold)
                     env[k] = end[k] + (env[k] - end[k]) * dec[k];
             }
-            const float iA = env[0] * lev[0] * velIndex, iB = env[1] * lev[1] * velIndex;
-            const float o3 = op (ph[3] + dsp::turns (feedback * 0.5f * (y1 + y2)), modShape);
-            const float o2 = op (ph[2] + dsp::turns (m2b2 * o3 * iB), modShape);
-            const float o1 = op (ph[1] + dsp::turns ((m1b1 * o2 + m1b2 * o3) * iB), modShape);
-            const float o0 = op (ph[0] + dsp::turns (m0a * o1 * iA + (m0b1 * o2 + m0b2 * o3) * iB), carrierShape);
+            const float iA = env[0] * lev[0] * velIndex * voice.fmKt;
+            const float iB1 = env[1] * fmBw[0] * velIndex * voice.fmKt, iB2 = env[1] * fmBw[1] * velIndex * voice.fmKt;
+            const float o3 = op (ph[3] + dsp::turns (feedback * 0.5f * (y1 + y2)), 0.0f);
+            const float o2 = op (ph[2] + dsp::turns (m2b2 * o3 * iB2), modShape);
+            const float o1 = op (ph[1] + dsp::turns (m1b1 * o2 * iB1 + m1b2 * o3 * iB2), modShape);
+            const float o0 = op (ph[0] + dsp::turns (m0a * o1 * iA + m0b1 * o2 * iB1 + m0b2 * o3 * iB2), carrierShape);
             y2 = y1;
             y1 = o3;
             const float x = o0;
-            const float y = onlyC ? o1 * env[0] : (hA * o1 * env[0] * lev[0] + (hB1 * o2 + hB2 * o3) * env[1] * lev[1]) * heardScale
-                                                       * (1.0f / fmIndexTurns);
+            const float y = onlyC ? o1 * env[0] : (hA * o1 * env[0] * lev[0] + hB1 * o2 * env[1] * fmBw[0] + hB2 * o3 * env[1] * fmBw[1])
+                                                       * voice.fmKt * heardScale * (1.0f / fmIndexTurns);
             out[i] = 0.45f * (x * gx + y * gy); // a voice at about -7 dB: a three-note chord peaks near +2.5 dBFS
             for (int k = 0; k < 4; ++k) ph[k] += incL[k];
         }
