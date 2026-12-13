@@ -124,6 +124,8 @@ struct Voice
     float cacheF[10] {};
     uint32_t cacheI[8] {};
     uint8_t cacheKind = 255;
+    uint32_t filterKeyC = 0xFFFFFFFFu, filterKeyR = 0xFFFFFFFFu; // the shared filter's last (cutoff, reso) bits
+    float pluckKey[4] {}; // PLUCK's last (hz, damping, stiff, t60): its slow math runs again only when these move
 };
 
 #if MACHINE_SP16
@@ -827,7 +829,18 @@ private:
             const bool wasBypassed = voice.filterBypass && ! voice.fresh, wasFiltered = ! voice.filterBypass && ! voice.fresh;
             // Fully open (at the top of hearing, whatever the rate) and flat: no filter at all.
             voice.filterBypass = filterKind == 0 && cutoff >= std::min (0.42f * rate, 19500.0f) && reso < 0.01f;
-            if (! voice.filterBypass) voice.filter.set (cutoff, reso, rate);
+            if (! voice.filterBypass)
+            {
+                uint32_t cb, rb; // Svf::set is pure: the same (cutoff, reso) sets the same coefficients
+                std::memcpy (&cb, &cutoff, 4);
+                std::memcpy (&rb, &reso, 4);
+                if (cb != voice.filterKeyC || rb != voice.filterKeyR)
+                {
+                    voice.filter.set (cutoff, reso, rate);
+                    voice.filterKeyC = cb;
+                    voice.filterKeyR = rb;
+                }
+            }
             if (wasBypassed && ! voice.filterBypass) voice.prime = true;
             voice.bypassFade = (wasFiltered && voice.filterBypass) || (wasBypassed && ! voice.filterBypass);
             voice.tail = 0.0f;
@@ -1604,13 +1617,18 @@ private:
     }
     bool renderPulsar (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {
-        const float hz = voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f);
-        const float every = rate / std::max (0.05f, hz * std::exp2 (-8.0f * p.knob[2]));
-        const float qStep = hz * p.v[1] * invRate;
+        if (coefStale (voice, p)) // the pulse rate, step and LENGTH fall: per knob move, not per fragment
+        {
+            const float chz = voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f);
+            voice.cacheF[0] = rate / std::max (0.05f, chz * std::exp2 (-8.0f * p.knob[2]));
+            voice.cacheF[1] = chz * p.v[1] * invRate;
+            voice.cacheF[2] = p.knob[7] >= infAbove ? 1.0f : dsp::decayCoef (std::max (0.005f, p.v[7]), rate);
+        }
+        const float every = voice.cacheF[0], qStep = voice.cacheF[1], coef = voice.cacheF[2];
+        float* env = &voice.e[1];
+        const bool inf = p.knob[7] >= infAbove;
         const float shape = p.knob[3] * 3.0f, envShape = p.knob[4], jitter = p.knob[6];
         const int mask = (int) p.v[5];
-        float coef, *env;
-        const bool inf = lengthEnvelope (voice, p, env, coef);
         for (uint32_t i = 0; i < n; ++i)
         {
             if (voice.st[0] <= 0.0f)
@@ -1623,7 +1641,8 @@ private:
             if (voice.st[1] < 1.0f)
             {
                 const float q = voice.st[1];
-                const float sine = wave (q), saw = 1.0f - 2.0f * q, square = q < 0.5f ? 1.0f : -1.0f;
+                const float sine = shape < 1.0f ? wave (q) : 0.0f; // higher SHAPEs never read it
+                const float saw = 1.0f - 2.0f * q, square = q < 0.5f ? 1.0f : -1.0f;
                 float w;
                 if (shape < 1.0f) w = sine + (saw - sine) * shape;
                 else if (shape < 2.0f) w = saw + (square - saw) * (shape - 1.0f);
@@ -1786,15 +1805,20 @@ private:
             voice.st[6] = 0.0f; // the loudest this sub-block, as MODAL's
             // The loop's length and loss for this sub-block, worked out here rather than each sample. TENSION's
             // glide still moves the length sample by sample (to second order: it is a few per cent at most).
-            voice.st[4] = rate / hz;
-            // What the damping filter (BRIGHT) and STIFF's allpass add to the loop, at the note's own frequency: their
-            // delay at DC would leave the line too short (the note sharp) when BRIGHT is low or STIFF high.
-            const float w0 = std::max (1e-5f, std::min (2.0f * dsp::pi * hz * invRate, 0.95f * dsp::pi)), sw = std::sin (w0), cw = std::cos (w0);
-            const float b = 1.0f - a;
-            const float lpDelay = std::atan2 (b * sw, 1.0f - b * cw) / w0;
-            const float apDelay = (std::atan2 (-c * sw, 1.0f + c * cw) - std::atan2 (-sw, c + cw)) / w0;
-            voice.st[7] = lpDelay + apDelay;
-            voice.st[5] = std::exp (-6.9077553f * std::max (2.0f, voice.st[4] - voice.st[7]) / (t60 * rate));
+            const float key[4] = { hz, a, c, t60 };
+            if (std::memcmp (key, voice.pluckKey, sizeof (key)) != 0)
+            {
+                std::memcpy (voice.pluckKey, key, sizeof (key));
+                voice.st[4] = rate / hz;
+                // What the damping filter (BRIGHT) and STIFF's allpass add to the loop, at the note's own frequency: their
+                // delay at DC would leave the line too short (the note sharp) when BRIGHT is low or STIFF high.
+                const float w0 = std::max (1e-5f, std::min (2.0f * dsp::pi * hz * invRate, 0.95f * dsp::pi)), sw = std::sin (w0), cw = std::cos (w0);
+                const float b = 1.0f - a;
+                const float lpDelay = std::atan2 (b * sw, 1.0f - b * cw) / w0;
+                const float apDelay = (std::atan2 (-c * sw, 1.0f + c * cw) - std::atan2 (-sw, c + cw)) / w0;
+                voice.st[7] = lpDelay + apDelay;
+                voice.st[5] = std::exp (-6.9077553f * std::max (2.0f, voice.st[4] - voice.st[7]) / (t60 * rate));
+            }
         }
         const float period = voice.st[4], loss = voice.st[5], comp = voice.st[7], top = (float) lineLength - 4.0f;
         const float tension = p.v[7] * 0.06f, tc = pluckTensionCoef;
@@ -1802,7 +1826,8 @@ private:
         for (uint32_t i = 0; i < n; ++i)
         {
             const float u = tension * voice.e[2];
-            const float delay = std::max (2.0f, std::min (top, period * (1.0f - u + u * u) - comp));
+            const float delay = u == 0.0f ? std::max (2.0f, std::min (top, period - comp)) // TENSION centred: the plain loop
+                                          : std::max (2.0f, std::min (top, period * (1.0f - u + u * u) - comp));
             float readAt = (float) voice.write - delay; // the write position stays inside the line
             if (readAt < 0.0f) readAt += (float) lineLength;
             const uint32_t i0 = (uint32_t) readAt;
