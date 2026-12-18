@@ -1,4 +1,4 @@
-# Machine SP-16 0.2.1-sp16.6
+# Machine SP-16 0.2.1-sp16.7
 
 The second optimization pass used 11.36% fewer ARM instructions than local build 0.2.1-sp16.5. Modeled L1 data misses fell 27.96% and instruction misses fell 2.90%. Every measured callback used fewer instructions, including the peaks during repeated chord changes.
 
@@ -85,4 +85,4 @@ The QEMU plug-in counts guest instructions between markers around the process ca
 |---|---|
 | 0.2.1-sp16.4 | `eac28cfed9d5fa958af78fefbccccde18d952ea68d4a91f5ffdfeec0d4bf4e59` |
 | 0.2.1-sp16.5 | `ca4e5fe888da1a7c62bf76697283e278d673db21896304114041fcee5168b218` |
-| 0.2.1-sp16.6 | `bc333037c0a2078eabf581e1afb75ecad3567c2fd5744c7cf4d713af2df96877` |
+| 0.2.1-sp16.7 | `bc333037c0a2078eabf581e1afb75ecad3567c2fd5744c7cf4d713af2df96877` |

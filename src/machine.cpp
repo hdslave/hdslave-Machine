@@ -369,9 +369,9 @@ void midi (Plugin& p, const uint8_t data[3])
     else if (status == 0xb0 && data[1] == 64) p.engine.sustainPedal ((data[2] & 0x7f) >= 64);
     else if (status == 0xb0 && data[1] == 68) p.engine.legato ((data[2] & 0x7f) >= 64);
     else if (status == 0xb0 && data[1] == 84) p.engine.portamento (data[2] & 0x7f, note);
-    else if (status == 0xb0 && data[1] == 121) p.engine.resetControllers(); // the controllers and pedals to rest
-    else if (status == 0xb0 && data[1] == 123) p.engine.releaseAllNotes();  // all notes off: released
-    else if (status == 0xb0 && data[1] == 120) p.engine.allNotesOff();      // all sound off: choked
+    else if (status == 0xb0 && data[1] == 121 && data[2] == 0) p.engine.resetControllers(); // the controllers and pedals to rest
+    else if (status == 0xb0 && data[1] == 123 && data[2] == 0) p.engine.releaseAllNotes();  // all notes off: released
+    else if (status == 0xb0 && data[1] == 120 && data[2] == 0) p.engine.allNotesOff();      // all sound off: choked
 }
 
 void handle (Plugin& p, const clap_event_header* e, const clap_output_events* out)
