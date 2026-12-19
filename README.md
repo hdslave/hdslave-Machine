@@ -1,5 +1,7 @@
 # hdslave Machine
 
+**Current release 0.2.2** with SP-16 build 0.2.2-sp16.1. Kit Low Wire Alt adds eight alternate drum sounds. The standard Kit keeps its original voicing.
+
 > **Work in progress.**
 
 **An 18-engine multi-machine synthesizer and drum groove voice in the style of Elektron's machines, as a CLAP plug-in for the Akai MPC Sample, SP-16 and desktop.**
@@ -43,7 +45,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
-This version shares the MPC synthesis engine, 139 parameters, state and 36 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 31 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+This version shares the MPC synthesis engine, 139 parameters, state and 37 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 31 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
 
 On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
 
@@ -75,7 +77,7 @@ Across [65 Cortex-A9 QEMU workloads](docs/sp16-performance.md), this pass used 1
 
 The shared engine accepts host sample rates from 8 through 768 kHz. Activation rejects rates outside that range before allocating the PLUCK strings. The SP-16 runs at 44.1 kHz.
 
-The ARM audio reference in `tests/fingerprint-sp16.txt` uses the 101 existing scenarios with the engine at `1e5cfb1`, the ARMv7 flush-to-zero guard and no screen (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`). The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
+The ARM audio reference in `tests/fingerprint-sp16.txt` uses the 101 existing scenarios with the engine at `1e5cfb1`, the ARMv7 flush-to-zero guard and no screen (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`). The 102nd scenario checks Kit Low Wire Alt, including an open hat cut short by a closed hat. The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
 
 ## Donate
 
@@ -266,7 +268,13 @@ What it replaced, in 0.2.0:
 Default, FM Keys, FM Bell, FM Bass, FM Pad, Acid FM, Kick, Long Kick, Snare, Clap, Closed Hat, Open Hat, Cymbal,
 Cowbell, FM Tom, Ground Sine, Kit, Terrain Drone, Terrain Bass, Phase Lead, Phase Acid, Vox Choir, Vox Knock, Marimba,
 Gong, Pluck Harp, Pluck Bass, Gendy Insects, Gendy Buzz, Pulsar Rhythm, Pulsar Formant, Drawbar Organ, Full Organ,
-Resonator Kick, Boom Kick, Kit Explorer (KICK, the new machines and the drums in one kit).
+Resonator Kick, Boom Kick, Kit Explorer (KICK, the new machines and the drums in one kit), Kit Low Wire Alt.
+
+**Kit** keeps the original drum sounds. Select **Kit Low Wire Alt** to switch to the alternate kit. It puts a longer kick, a pitched snare, a tight clap, closed and open hats, a cymbal and two FM toms on
+pads 1–8. It uses the existing machines. The tuning, decay and tone were fitted against measurements of drum-machine
+one-shots. The plug-in needs no sample files. To compare it with the original Kit, play the same pattern on both.
+At 48 kHz the kick reaches 90% of its energy in 124 ms and the open hat in 229 ms, up from 68 and 71 ms in Kit.
+The closed hat still cuts off the open one. The two toms peak near 162 and 228 Hz.
 
 **Output levels.** The instrument has no limiter. On SP-16 at full velocity, the default FM triad reached +2.6 dBFS. The Cowbell preset reached +1.6 dBFS on one hit, and Pulsar Rhythm reached +7.4 dBFS on the same triad. Leave headroom before the mixer and effects. See the [SP-16 volume settings](docs/control-guides/sp16/README.md#leave-room-for-peaks) for tested starting points.
 
@@ -299,7 +307,7 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 **`tests/host.cpp`** loads the plug-in as a host does and checks:
 - parameters, their ids and text;
-- state and the 36 presets;
+- state and the 37 presets;
 - FM TONE's pitch, ratios, bend, sustain and release, velocity, FM ENV, the eight algorithms and polyphony;
 - every drum machine sounding, ending and choking;
 - the second barrage on the note (by zero crossings or by period), ending once let go, and KICK's octaves and
@@ -334,7 +342,7 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 It also writes demo renders to `build/demo/`.
 
-**`tests/fingerprint.cpp`** hashes every output sample of 101 fixed scenarios against `tests/fingerprint.txt`. Work
+**`tests/fingerprint.cpp`** hashes every output sample of 102 fixed scenarios against `tests/fingerprint.txt`. Work
 meant to keep the sound must leave them as they are; `make fingerprint-update` records a meant change.
 
 **MPC build cost** from `tools/bench.sh` using Callgrind over four seconds per patch at 48 kHz. The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.

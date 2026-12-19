@@ -1,12 +1,12 @@
 # Machine for SP-16
 
-**0.2.1-sp16.7** · 18 engines · 36 presets · 8 kit slots
+**0.2.2-sp16.1** · 18 engines · 37 presets · 8 kit slots
 
 ## Play your first sound
 
 1. Unzip the package at the root of your USB drive. Keep one copy of `Plugins/Machine.clap`. The guide and licences go in `PluginDocs/hdslave Machine-docs/`.
 2. In DriftOS, select **hdslave Machine** on an instrument track and open the editor.
-3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. Use the host preset browser to switch sounds.
+3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. For a low kick, long hats and two toms, try **Kit Low Wire Alt**. Use the host preset browser to switch sounds.
 
 ![FM Tone with Algorithm selected and six numbered knobs](fm.png)
 

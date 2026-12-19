@@ -163,6 +163,39 @@ constexpr PresetValue kitExplorer[] = {
     { slotData (6, 3), 0.0f }, { slotData (6, 5), 0.9f }, { slotData (6, 6), sec (0.03f) }, { slotData (6, 7), sec (0.2f) },
     { slotData (7, 1), 0.75f }, { slotData (7, 4), 0.5f }, { slotData (7, 7), sec (0.15f) },
 };
+
+// Eight synthesized hits. The kit shares a low-pass at about 11.8 kHz, so the
+// hats can keep their metal without the top octave of the noise dominating.
+constexpr PresetValue kitLowWire[] = {
+    { machine, kit }, { filterFreq, 0.92f }, { volume, 0.72f },
+    // Bass drum: a long low body with a short sweep and little click.
+    { slotData (0, 0), 0.375f }, { slotData (0, 1), sec (0.615f) }, { slotData (0, 2), 0.433f },
+    { slotData (0, 3), sec (0.044f) }, { slotData (0, 4), 0.21f }, { slotData (0, 5), 0.12f },
+    { slotData (0, 6), 0.05f }, { slotData (0, 7), 0.073f }, { kitId (0, kitLevel), 0.49f },
+    // Snare: let the pitched head carry the transient. The quieter wire outlasts it.
+    { slotData (1, 0), 0.331f }, { slotData (1, 1), sec (0.151f) }, { slotData (1, 2), sec (0.342f) },
+    { slotData (1, 3), 0.174f }, { slotData (1, 4), 0.86f }, { slotData (1, 5), 0.0f },
+    { slotData (1, 6), 0.27f }, { kitId (1, kitLevel), 0.48f },
+    // Clap: four close bursts, a narrow band and little room.
+    { slotData (2, 1), sec (0.00575f) }, { slotData (2, 2), sec (0.25f) }, { slotData (2, 3), 0.492f },
+    { slotData (2, 4), 0.5f }, { slotData (2, 5), 0.06f }, { kitId (2, kitLevel), 0.37f },
+    // Closed and open hats share the same metallic tuning but have different filters.
+    { slotData (3, 1), 0.472f }, { slotData (3, 2), 0.76f }, { slotData (3, 3), 0.84f },
+    { slotData (3, 4), 0.906f }, { slotData (3, 5), 0.21f }, { kitId (3, kitLevel), 0.98f },
+    { slotData (4, 1), 0.472f }, { slotData (4, 2), 0.77f }, { slotData (4, 3), 0.68f },
+    { slotData (4, 4), 0.906f }, { slotData (4, 5), 0.17f }, { kitId (4, kitLevel), 0.78f },
+    // Cymbal: a shorter, darker wash above the hats.
+    { slotData (5, 1), 0.828f }, { slotData (5, 2), 0.49f }, { slotData (5, 3), 0.74f },
+    { slotData (5, 4), 0.701f }, { kitId (5, kitLevel), 0.41f },
+    // Two lightly modulated toms, the higher one ringing for about half as long.
+    { slotData (6, 0), 0.401f }, { slotData (6, 1), ratioDef (3.0f) }, { slotData (6, 2), 0.095f },
+    { slotData (6, 3), sec (0.008f) }, { slotData (6, 4), sec (0.224f) }, { slotData (6, 5), sec (0.95f) },
+    { slotData (6, 6), 0.048f }, { kitId (6, kitLevel), 0.30f },
+    { slotMachine (7), slotIndexOf (efm) },
+    { slotData (7, 0), 0.477f }, { slotData (7, 1), ratioDef (3.0f) }, { slotData (7, 2), 0.098f },
+    { slotData (7, 3), sec (0.058f) }, { slotData (7, 4), sec (0.243f) }, { slotData (7, 5), sec (0.508f) },
+    { slotData (7, 6), 0.02f }, { kitId (7, kitLevel), 0.31f },
+};
 } // namespace presetValues
 
 #define MACHINE_PRESET(name, key, list) Preset { name, key, list, (uint32_t) (sizeof (list) / sizeof (list[0])) }
@@ -203,6 +236,7 @@ inline const Preset presetTable[] = {
     MACHINE_PRESET ("Resonator Kick", "resonator-kick", presetValues::resonatorKick),
     MACHINE_PRESET ("Boom Kick", "boom-kick", presetValues::boomKick),
     MACHINE_PRESET ("Kit Explorer", "kit-explorer", presetValues::kitExplorer),
+    MACHINE_PRESET ("Kit Low Wire Alt", "kit-low-wire", presetValues::kitLowWire),
 };
 #undef MACHINE_PRESET
 constexpr uint32_t presetCount = sizeof (presetTable) / sizeof (presetTable[0]);

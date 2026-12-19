@@ -99,3 +99,4 @@ machine-15 fa639e2a119b18a1
 machine-16 a7d57e87a7d2fef5
 machine-17 c9d705e7b6afdd55
 kit-explorer 9f90f31674e61785
+kit-low-wire 4c376f8bd274ca6d

@@ -145,6 +145,16 @@ std::vector<Scenario> scenarios()
         s.seconds = 4.5;
         list.push_back (s);
     }
+    {
+        Scenario s;
+        s.name = s.preset = "kit-low-wire";
+        for (int pad = 0; pad < 8; ++pad)
+            s.events.push_back ({ (uint64_t) pad * 12000, Event::noteOn, "", (double) (36 + pad) });
+        s.events.push_back ({ 96000, Event::noteOn, "", 40.0 });
+        s.events.push_back ({ 99000, Event::noteOn, "", 39.0 });
+        s.seconds = 2.5;
+        list.push_back (s);
+    }
     return list;
 }
 } // namespace

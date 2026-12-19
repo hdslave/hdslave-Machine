@@ -1281,6 +1281,32 @@ void engineFindings()
     }
 }
 
+// Kit Low Wire Alt: check the decay of each isolated hit, including both hats
+// and the two differently damped toms, at the two common host rates.
+void kitLowWire()
+{
+    constexpr int loMs[] = { 115, 30, 47, 18, 211, 163, 148, 77 };
+    constexpr int hiMs[] = { 135, 42, 65, 27, 246, 194, 169, 95 };
+    for (int rate : { 44100, 48000 })
+        for (int pad = 0; pad < 8; ++pad)
+        {
+            Instance m (rate);
+            CHECK (m.loadPreset ("kit-low-wire"));
+            std::vector<float> l, r;
+            m.render (1.0, { { 0, At::on, 36 + pad, 1.0 } }, l, r);
+            CHECK (finite (l) && l == r && peak (l) > 0.08 && peak (l) < 0.7);
+            // Ninety percent of the hit's energy should fall by the upper
+            // bound, and more than ten percent should follow the lower one.
+            auto energy = [&] (int ms) {
+                double sum = 0.0;
+                for (int i = 0; i < rate * ms / 1000; ++i) sum += (double) l[i] * l[i];
+                return sum;
+            };
+            const double threshold = 0.9 * energy (1000);
+            CHECK (energy (loMs[pad]) < threshold && energy (hiMs[pad]) >= threshold);
+        }
+}
+
 void stateAndPresets()
 {
     std::vector<uint8_t> saved;
@@ -1317,7 +1343,7 @@ void stateAndPresets()
                                  "closed-hat", "open-hat", "cymbal", "cowbell", "fm-tom", "ground-sine", "kit", "terrain-drone",
                                  "terrain-bass", "phase-lead", "phase-acid", "vox-choir", "vox-knock", "marimba", "gong", "pluck-harp",
                                  "pluck-bass", "gendy-insects", "gendy-buzz", "pulsar-rhythm", "pulsar-formant", "drawbar-organ",
-                                 "full-organ", "resonator-kick", "boom-kick", "kit-explorer" };
+                                 "full-organ", "resonator-kick", "boom-kick", "kit-explorer", "kit-low-wire" };
     for (const char* key : keys)
     {
         Instance m;
@@ -1366,7 +1392,7 @@ void kitAndStates()
     };
 
     // A KIT preset, then FM TONE or BD: their own defaults, not the preset's zeros.
-    for (const char* key : { "kit", "kit-explorer" })
+    for (const char* key : { "kit", "kit-explorer", "kit-low-wire" })
     {
         Instance a, b;
         CHECK (a.loadPreset (key) && b.loadPreset (key));
@@ -2242,6 +2268,7 @@ int main (int argc, char** argv)
     refusedReports();
     engineFindings();
     stateAndPresets();
+    kitLowWire();
     kitAndStates();
     engineReview();
     repeatedKeys();
