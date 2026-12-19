@@ -19,7 +19,7 @@
   </tr>
 </table>
 
-**Downloads** · [SP-16 0.2.1-sp16.4](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.1-sp16.4/Machine-0.2.1-sp16.4-SP-16.zip) · [MPC Sample 0.2.1](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.1/hdslave-Machine-MPC-Sample-v0.2.1.zip)
+**Downloads** · [SP-16 0.2.2-sp16.1](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.2-sp16.1/Machine-0.2.2-sp16.1-SP-16.zip) · [MPC Sample 0.2.2](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.2/hdslave-Machine-MPC-Sample-v0.2.2.zip)
 
 ## Annotated control guides
 
