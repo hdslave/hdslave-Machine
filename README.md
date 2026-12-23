@@ -208,6 +208,11 @@ Machine has no step pads, so a note plays what it played before 0.2.0; only note
 | BD, SD, CP, HH, CY/CB, EFM DRUM, GND on their own | The drum | The drum, as before |
 | KIT | Pads 1–8 slots 1–8; pads 9–16 slots 1–8 again (new) | Pad (note − 36) mod 16 plays slot pad mod 8, the same hit (new) |
 
+**Pad lights.** Since 0.2.3, on a host with the screen SDK's `pads()` (hdslaveOS and Melodee 1.1), KIT gives each pad
+its slot's machine's colour: the slot in hand full, the others at 30 %, a pad full as it strikes. Every other machine
+leaves the pads to the host. The colours are the **Drums** pad layout's: another layout, picked on the Keys page, plays
+other notes under them. Not yet run on the MPC.
+
 What it replaced, in 0.2.0:
 - KIT played 36–43 and nothing else. Pads 9–16, every other bank and every other note were silent. They now play
   one of the eight slots, the very same hit as bank A's pad for it.
@@ -373,6 +378,9 @@ The engine reuses Data values, shared coefficients, FM tuning and MODAL resonato
 
 Copy `build/Machine.clap` to `Melodee/Plugins/hdslave/hdslave Machine.clap` on the card. Then pick it on an
 empty track: Stage, Plugin, hdslave, hdslave Machine. It needs only libc and libm.
+
+Copy `assets/picker.png` beside it as `hdslave Machine.png`: hdslaveOS 1.1 shows it in the Plug-ins picker. Other hosts
+ignore it.
 
 Not tried on the MPC Sample yet. The 0.2.0 drum map and banks are checked by the host tests, and the map by
 Melodee's own reader; nobody has played them on the MPC.

@@ -10,6 +10,7 @@
 #endif
 #if MACHINE_SCREEN
 #include "melodee_screen.h"
+#include "mpc_host.h"
 #endif
 
 #include <clap/clap.h>
@@ -118,6 +119,8 @@ struct Plugin
     uint32_t hitsSeen = 0;
     std::atomic<bool> animating { true };
     uint32_t sincePaintAsk = 0;
+    PadLights lights;
+    uint32_t hitsLit = 0; // the kit hits the lights have followed [audio thread]
 #elif MACHINE_SP16
     sp16::Panel panel;
     // Single writer, process or active flush. An odd value covers a host
@@ -143,6 +146,14 @@ uint8_t slotMachineOf (const Plugin& p, uint32_t slot)
 {
     return slotKinds[std::min<int> ((int) valueOf (p, kitId (slot, ParamId::kitMachine)), slotKindCount - 1)];
 }
+#if MACHINE_SCREEN
+// [main thread] KIT: the slot in hand is the one the last pad played, unless SLOT picked another since.
+void followPads (Plugin& p)
+{
+    const uint32_t hits = p.engine.kitHits();
+    if (hits != p.hitsSeen) p.hitsSeen = hits, p.slotPicked = p.engine.slotShown();
+}
+#endif
 
 // Internal resets default to DONT_RECORD. The SP-16 panel marks user edits live.
 // False when there is no queue or the host refused it.
@@ -210,6 +221,10 @@ void store (Plugin& p, uint32_t id, float value, bool live)
 {
     const int index = paramIndex (id);
     if (index < 0) return;
+#if MACHINE_SCREEN
+    // Another machine, or another in a slot: the pads' lights follow, once it is stored (below).
+    const bool relight = paramAt ((uint32_t) index).text == Text::machine || paramAt ((uint32_t) index).text == Text::kitMachine;
+#endif
 #if MACHINE_SP16
     if (live && p.panel.report[index].load (std::memory_order_relaxed))
         p.panel.report[index].fetch_and (sp16::Panel::Held, std::memory_order_relaxed);
@@ -220,6 +235,9 @@ void store (Plugin& p, uint32_t id, float value, bool live)
         p.applied[index] = value;
         p.engine.set (id, value);
     }
+#if MACHINE_SCREEN
+    if (relight) p.lights.ask (p.host);
+#endif
 }
 void beginMain (Plugin& p)
 {
@@ -578,9 +596,7 @@ void fillModel (Plugin& p)
     const uint8_t kind = machineOf (p);
     m.machine = kind;
 #if MACHINE_SCREEN
-    // KIT: the slot the last pad played, unless SLOT picked another since.
-    const uint32_t hits = p.engine.kitHits();
-    if (hits != p.hitsSeen) p.hitsSeen = hits, p.slotPicked = p.engine.slotShown();
+    followPads (p);
 #endif
     m.kitSlot = (uint8_t) p.slotPicked;
     for (uint32_t s = 0; s < kitSlots; ++s) m.kitMachines[s] = slotMachineOf (p, s);
@@ -657,6 +673,7 @@ void applyEdit (Plugin& p, const ui::Edit& e)
     if (e.id == slotRowId)
     {
         p.slotPicked = std::min<int> ((int) kitSlots - 1, std::max (0, (int) std::lround (e.value * (float) (kitSlots - 1))));
+        p.lights.ask (p.host);
         return;
     }
     const int index = paramIndex (e.id);
@@ -766,6 +783,27 @@ bool readAll (const clap_istream* s, void* data, uint64_t size)
     return true;
 }
 
+#if MACHINE_SCREEN
+// [main thread] KIT: each pad lights in its slot's machine's colour, the slot the page shows bright, and pads 9-16
+// repeat 1-8 as they play. Any other machine plays by key: the host's own lights.
+void lightPads (Plugin& p)
+{
+    if (! p.lights.table) return;
+    if (machineOf (p) != kit) { p.lights.leave (p.host); return; }
+    followPads (p);
+    // In slotKinds' order: BD, SD, CP, HH, CY/CB, EFM DRUM, GND, MODAL, PLUCK, VOX, PULSAR, KICK.
+    static constexpr uint32_t colour[slotKindCount] = { 0xff3010, 0xffa000, 0xff30a0, 0x00c0ff, 0x00ffa0, 0xa040ff,
+                                                        0x3060ff, 0x80ff20, 0xff7010, 0xff60ff, 0x20ff50, 0xff1010 };
+    uint32_t colours[16];
+    for (uint32_t i = 0; i < 16; ++i)
+    {
+        const uint32_t slot = i % kitSlots;
+        colours[i] = PadLights::dim (colour[slotIndexOf (slotMachineOf (p, slot))], (int) slot == p.slotPicked ? 100 : 30);
+    }
+    p.lights.show (p.host, colours);
+}
+#endif
+
 // A new picture wanted on Melodee's screen (a state or preset loaded: the page and K1-K3 change with it).
 void askPaint (Plugin& p)
 {
@@ -798,6 +836,8 @@ void setAll (Plugin& p, const float* values, uint8_t before)
         for (uint32_t i = 0; i < paramCount; ++i) p.applied[i] = values[i], p.engine.set (paramAt (i).id, values[i]);
 #if MACHINE_SP16
     if (finish) wakePanel (p);
+#elif MACHINE_SCREEN
+    lightPads (p);
 #endif
 }
 
@@ -927,7 +967,8 @@ bool pluginInit (const clap_plugin* plugin)
     (void) padsJson();
     p.hostParams = static_cast<const clap_host_params*> (p.host->get_extension (p.host, CLAP_EXT_PARAMS));
 #if MACHINE_SCREEN
-    p.screenHost = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
+    p.screenHost = static_cast<const melodee_screen_host_t*> (screenHostOf (p.host));
+    p.lights.find (p.host);
 #elif MACHINE_SP16
     initPanel (p);
 #endif
@@ -1037,6 +1078,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
     }
     for (; next < count; ++next) take (in->get (in, next)); // stamped past the block
 #if MACHINE_SCREEN
+    if (const uint32_t hits = p.engine.kitHits(); hits != p.hitsLit) p.hitsLit = hits, p.lights.ask (p.host);
     if (p.screenHost != nullptr)
     {
         // The page's scope: the last 128 frames. A paint asked for (about 30 a second at most) while something
@@ -1071,7 +1113,8 @@ const void* pluginExtension (const clap_plugin*, const char* id)
     if (std::strcmp (id, CLAP_EXT_NOTE_PORTS) == 0) return &noteExtension;
     if (std::strcmp (id, CLAP_EXT_PRESET_LOAD) == 0 || std::strcmp (id, CLAP_EXT_PRESET_LOAD_COMPAT) == 0) return &presetExtension;
 #if MACHINE_SCREEN
-    if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0) return &screenExtension;
+    // The Sample Plugin SDK's ID for the same table, for a host that knows only that one.
+    if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0 || std::strcmp (id, SAMPLE_SCREEN_CLAP) == 0) return &screenExtension;
 #elif MACHINE_SP16
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN) == 0) return &screen2;
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &screen1;
@@ -1081,7 +1124,14 @@ const void* pluginExtension (const clap_plugin*, const char* id)
     return nullptr;
 }
 
-void pluginMainThread (const clap_plugin*) {}
+void pluginMainThread (const clap_plugin* plugin)
+{
+#if MACHINE_SCREEN
+    if (of (plugin).lights.take()) lightPads (of (plugin));
+#else
+    (void) plugin;
+#endif
+}
 
 // Factory -----------------------------------------------------------------------------------------------------
 

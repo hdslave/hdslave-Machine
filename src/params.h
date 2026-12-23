@@ -18,7 +18,7 @@
 #if MACHINE_SP16
 #define MACHINE_VERSION "0.2.2-sp16.1"
 #else
-#define MACHINE_VERSION "0.2.2"
+#define MACHINE_VERSION "0.2.3"
 #endif
 #endif
 

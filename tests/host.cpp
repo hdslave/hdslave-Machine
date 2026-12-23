@@ -8,6 +8,7 @@
 
 #include <clap/clap.h>
 #include "../src/melodee_screen.h"
+#include "../src/sample_screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,8 +36,14 @@ const clap_plugin_factory* factory = nullptr;
 
 unsigned screenRuns = 0;
 int rescans = 0, presetsLoaded = 0, presetErrors = 0, processRequests = 0, flushRequests = 0;
+int padCalls = 0;
+bool mpcHost = false, padsLit = false; // a host with pad lights; the plug-in's are on
+uint32_t padColours[16] {};
 const void* hostExtension (const clap_host*, const char* id)
 {
+    static const sample_screen_host_2_t mpc { [] (const void*, uint32_t) {}, [] (const void*, uint32_t) {},
+        [] (const void*, const uint32_t c[16]) { ++padCalls; padsLit = c != nullptr; if (c) std::copy_n (c, 16, padColours); } };
+    if (mpcHost && std::strcmp (id, SAMPLE_SCREEN_CLAP_HOST_2) == 0) return &mpc;
     static const clap_host_log log { [] (const clap_host*, clap_log_severity s, const char* m) { std::printf ("  [plug-in log %d] %s\n", (int) s, m); } };
     static const clap_host_params params { [] (const clap_host*, clap_param_rescan_flags f) { rescans += (f & CLAP_PARAM_RESCAN_VALUES) != 0; },
                                            [] (const clap_host*, clap_id, clap_param_clear_flags) {}, [] (const clap_host*) { ++flushRequests; } };
@@ -988,6 +995,43 @@ void screen()
     CHECK (ids[0] == 0 && ids[1] == CLAP_INVALID_ID && ids[2] == 100); // MACHINE, SLOT (no knob), slot 1's MACH
     canvas.redraw_all = true;
     CHECK (ext->draw (m.plugin, &canvas));
+}
+
+// KIT's pads light in their slots' colours, the slot in hand bright; other machines leave the pads to the host.
+void padLights()
+{
+#if MACHINE_SCREEN
+    { Instance without; without.setup ({ { "Machine", 8 } }); without.plugin->on_main_thread (without.plugin); CHECK (padCalls == 0); }
+    mpcHost = true;
+    {
+        Instance m;
+        const auto* ext = static_cast<const melodee_screen_t*> (m.plugin->get_extension (m.plugin, SAMPLE_SCREEN_CLAP));
+        CHECK (ext != nullptr && ext == m.plugin->get_extension (m.plugin, MELODEE_SCREEN_CLAP));
+        const auto turn = [&] { m.plugin->on_main_thread (m.plugin); };
+        const auto bright = [] (int k) { return std::max ({ padColours[k] >> 16, padColours[k] >> 8 & 255, padColours[k] & 255 }) > 200; };
+        turn();
+        CHECK (! padsLit);
+        m.setup ({ { "Machine", 8 } });
+        turn();
+        CHECK (padsLit && bright (0) && bright (8) && ! bright (1) && ! bright (9));
+        std::vector<float> l, r;
+        m.render (0.05, { { 0, At::on, 36 + 10, 1.0 } }, l, r); // pad 11: slot 3
+        turn();
+        CHECK (bright (2) && bright (10) && ! bright (0));
+        const int before = padCalls;
+        m.render (0.05, { { 0, At::on, 36 + 2, 1.0 } }, l, r); // the same slot: nothing to tell
+        turn();
+        CHECK (padCalls == before);
+        const uint32_t was = padColours[2];
+        m.setup ({ { "Kit 3 Machine", std::fmod (m.value ("Kit 3 Machine") + 1.0, 12.0) } });
+        turn();
+        CHECK (padColours[2] != was && padColours[10] == padColours[2]);
+        m.setup ({ { "Machine", 1 } });
+        turn();
+        CHECK (! padsLit);
+    }
+    mpcHost = false;
+#endif
 }
 
 // The host's copy of a value: a machine and a Data set in the same block leave the host the Data's value, not the
@@ -2264,6 +2308,7 @@ int main (int argc, char** argv)
     barrage (argv[2]);
     struckAmpEnvelopes();
     screen();
+    padLights();
     hostCopies();
     refusedReports();
     engineFindings();
