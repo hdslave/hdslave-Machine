@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace machine
@@ -69,6 +70,7 @@ struct Voice
     bool prime = false;       // its filter back from bypass: started from the signal, not stale values
     bool owns = false;        // choked: it plays out its fade from its own copy of its sound (`own`), never from
     Patch own;                // what its sound became since (a new machine's Data read as its own would blow up)
+    bool apart = false;       // and, where a preset changed, the old filter, drive, envelopes and pitch too (Engine::crossOver)
     float gainFrom = 0.0f, gainTo = 0.0f, panLFrom = 1.0f, panLTo = 1.0f, panRFrom = 1.0f, panRTo = 1.0f; // per sub-block, ramped
     bool filterBypass = true; // the filter this sub-block: set at the sub-block's start, the same whatever the blocks
     bool bypassFade = false;  // the sub-block the filter goes into or out of bypass: across it, not a jump
@@ -166,6 +168,32 @@ public:
         if (kitField (id, slot, field) && field == ParamId::kitMachine && (int) before != (int) value)
             for (auto& voice : voices)
                 if (voice.on && voice.slot == (int8_t) slot) chokeVoice (voice);
+    }
+
+    // A preset or a project taken while notes sound, right after its values are set. The patches and the shared section
+    // are still the old ones, until the next sub-block. A voice that a new machine stops keeps them for its fade. One that
+    // plays on crosses over the next sub-block from a copy that keeps them, so a new filter type, DRIVE or ALGO is no jump.
+    [[gnu::noinline, gnu::cold]] void crossOver()
+    {
+        for (auto& voice : voices)
+        {
+            if (! voice.on || voice.fresh || voice.apart) continue;
+            if (voice.choking)
+            {
+                keepSection (voice);
+                continue;
+            }
+            Voice* copy = nullptr;
+            for (auto& free : voices)
+                if (! free.on) { copy = &free; break; }
+            if (copy == nullptr) continue; // eight sound at most, so only with eight more fading: it plays on as it is
+            copyVoice (*copy, voice);
+            chokeVoice (*copy);
+            copy->chokeStep = 0.0f; // its gain fades it instead, over the same sub-block as the other's comes up
+            keepSection (*copy);
+            sections[copy - voices].volumeNow = 0.0f;
+            voice.gainFrom = voice.gainTo = 0.0f;
+        }
     }
     float sampleRate() const { return rate; }
     uint8_t machineKind() const { return (uint8_t) std::min<int> ((int) v[ParamId::machine], kindCount - 1); }
@@ -266,7 +294,13 @@ public:
             const bool subEnd = n == subLeft; // this call finishes the sub-block: voices that have ended stop here
             const uint32_t at = sub - subLeft; // where in the sub-block this call starts
             for (auto& voice : voices)
-                if (voice.on) renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
+                if (voice.on)
+                {
+                    const bool apart = voice.apart;
+                    if (apart) swapSection (voice);
+                    renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
+                    if (apart) swapSection (voice), voice.on = voice.on && ! (subEnd && voice.gainTo == 0.0f); // faded out
+                }
             if (right == nullptr) std::fill (scratch, scratch + n, 0.0f);
             subLeft -= n;
             done += n;
@@ -322,6 +356,17 @@ private:
     // The shared section's coefficients worked out again only when one of its parameters (or the rate) changed.
     bool sharedDirty = true;
     float cutoffBase = 0.0f, volumeBase = 1.0f;
+    // The shared section as a voice that is `apart` keeps it.
+    struct Section
+    {
+        float pitchRatio, volumeNow, cutoffOct, reso, envOct, filterAttackStep, filterDecayCoef;
+        float ampAttackStep, ampDecayCoef, ampReleaseCoef, driveGain, driveMakeup;
+        float fmAtk[2], fmDec[2], fmEnd[2], fmLev[2];
+        uint32_t ampHoldFrames;
+        uint8_t filterKind;
+        bool ampInf, driving;
+    };
+    Section sections[voiceCount] {};
     // Each voice's note id from the host (-1: none given), set as it starts. Kept here rather than in Voice, whose
     // layout (and the render loop's code over it) stays as it was.
     int32_t noteIds[voiceCount] {};
@@ -355,6 +400,39 @@ private:
         if (! voice.owns && patch.kind == voice.kind) voice.own = patch, voice.owns = true;
         voice.choking = true;
         voice.chokeStep = voice.choke / std::max (1.0f, chokeSeconds * rate);
+    }
+
+    // A voice's own section for the engine's, and back.
+    [[gnu::noinline, gnu::cold]] void swapSection (const Voice& voice)
+    {
+        Section& s = sections[&voice - voices];
+        std::swap (s.pitchRatio, pitchRatio), std::swap (s.volumeNow, volumeNow);
+        std::swap (s.cutoffOct, cutoffOct), std::swap (s.reso, reso), std::swap (s.envOct, envOct), std::swap (s.filterKind, filterKind);
+        std::swap (s.filterAttackStep, filterAttackStep), std::swap (s.filterDecayCoef, filterDecayCoef);
+        std::swap (s.ampAttackStep, ampAttackStep), std::swap (s.ampDecayCoef, ampDecayCoef), std::swap (s.ampReleaseCoef, ampReleaseCoef);
+        std::swap (s.ampHoldFrames, ampHoldFrames), std::swap (s.ampInf, ampInf);
+        std::swap (s.driveGain, driveGain), std::swap (s.driveMakeup, driveMakeup), std::swap (s.driving, driving);
+        std::swap (s.fmAtk, fmAtk), std::swap (s.fmDec, fmDec), std::swap (s.fmEnd, fmEnd), std::swap (s.fmLev, fmLev);
+    }
+    void keepSection (Voice& voice)
+    {
+        sections[&voice - voices] = { pitchRatio, volumeNow, cutoffOct, reso, envOct, filterAttackStep, filterDecayCoef,
+                                      ampAttackStep, ampDecayCoef, ampReleaseCoef, driveGain, driveMakeup,
+                                      { fmAtk[0], fmAtk[1] }, { fmDec[0], fmDec[1] }, { fmEnd[0], fmEnd[1] }, { fmLev[0], fmLev[1] },
+                                      ampHoldFrames, filterKind, ampInf, driving };
+        voice.apart = true;
+    }
+    void copyVoice (Voice& to, const Voice& from)
+    {
+        const auto a = &to - voices, b = &from - voices;
+        to = from;
+        noteIds[a] = noteIds[b];
+        if (from.kind != pluck) return;
+        // The string, as far back as the copy reads in its two sub-blocks at most: a period, and a tenth for TENSION.
+        const uint32_t mask = lineLength - 1, reach = (uint32_t) std::min ((float) lineLength, 1.1f * from.st[4] + 2.0f * (float) sub);
+        const float* source = &lineStore[(size_t) b * lineLength];
+        float* line = &lineStore[(size_t) a * lineLength];
+        for (uint32_t j = 1; j <= reach; ++j) line[(from.write - j) & mask] = source[(from.write - j) & mask];
     }
 
     void start (Voice& voice, uint8_t kind, int8_t slot, int key, float vel, int32_t noteId)
