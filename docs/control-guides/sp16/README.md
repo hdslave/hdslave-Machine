@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.2-sp16.1** · 18 engines · 37 presets · 8 kit slots
+**0.2.2-sp16.2** · 18 engines · 37 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -25,7 +25,7 @@ Changing engines loads that engine’s default voice controls. Your filter, amp 
 | Find the default | Look for the short mark below the slider. |
 | Use a hardware knob | Match its number to the badge beside the control. |
 | Switch knob banks | Tap the active **VOICE**, **SLOT** or **FM ENV** tab again when it shows a bank number. You can also tap a label with double chevrons. |
-| Choose from a list | Tap the value beside a downward triangle. Tap an option to apply it. |
+| Choose from a list | Tap the value beside a downward triangle. A small slip of the finger still counts as a tap. Tap an option to apply it. |
 
 The host controls which knob bank is active and can override a request from Machine.
 
@@ -76,6 +76,8 @@ Choose **Kit**, open **SLOT** and tap one of the eight cells on the left. Tap **
 ![Slot 4 set to Kick with ten controls across two banks](slot-kick.png)
 
 Play MIDI notes **36–43** or **60–67** for slots 1–8. The mapping repeats every eight semitones. A closed hi-hat cuts off an open one.
+
+Kit gives the host a name for each of its sixteen pads, such as **1 BD** or **4 KICK**, on notes 36–51. Pads 9–16 are slots 1–8 again. A host that reads these names can put the kit on its pads and label them. The other engines follow the note and name no pads.
 
 On **MIX**, drag a vertical fader for level or the horizontal slider below it for pan. Lime shows the selected slot and an underline marks the active control. Knobs 1–3 adjust that slot’s level, pan and voice. Knobs 4–6 adjust cutoff, amp drive and master volume. Tap **SLOT** to edit the selected voice.
 
