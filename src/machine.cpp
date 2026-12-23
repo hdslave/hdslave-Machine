@@ -62,6 +62,7 @@ const clap_plugin_descriptor descriptor {
     features,
 };
 
+#if ! MACHINE_SP16
 // The pads as Melodee reads them from a plug-in's library: with this, a plug-in track on Machine plays its pads as
 // notes 36-51 (pads A01-A16) whatever the key or octave, and names them; its - / + move the bank (B 52-67, C 68-83,
 // D 84-99), which Engine::playKey reads as an octave. Each name says what the pad plays: KIT's slot (pads 9-16 the
@@ -81,6 +82,7 @@ const char* padsJson()
     const char* volatile json = padMapJson;
     return json;
 }
+#endif
 
 constexpr uint32_t rowWords = (paramCount + 63) / 64;
 
@@ -924,7 +926,9 @@ const clap_plugin_note_ports noteExtension { noteCount, noteGet };
 bool pluginInit (const clap_plugin* plugin)
 {
     auto& p = of (plugin);
+#if ! MACHINE_SP16
     (void) padsJson();
+#endif
     p.hostParams = static_cast<const clap_host_params*> (p.host->get_extension (p.host, CLAP_EXT_PARAMS));
 #if MACHINE_SCREEN
     p.screenHost = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));

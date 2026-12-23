@@ -34,6 +34,7 @@ const clap_plugin_entry* entry = nullptr;
 const clap_plugin_factory* factory = nullptr;
 
 unsigned screenRuns = 0;
+bool melodeeAsked = false; // the plug-in looked for Melodee's screen
 int rescans = 0, presetsLoaded = 0, presetErrors = 0, processRequests = 0, flushRequests = 0;
 const void* hostExtension (const clap_host*, const char* id)
 {
@@ -45,7 +46,7 @@ const void* hostExtension (const clap_host*, const char* id)
         [] (const clap_host*, uint32_t, const char*, const char*) { ++presetsLoaded; },
     };
     static const melodee_screen_host_t screenHost { [] (const void*, uint32_t flags) { screenRuns += (flags & MELODEE_SCREEN_RUN) != 0; } };
-    if (std::strcmp (id, MELODEE_SCREEN_CLAP_HOST) == 0) return &screenHost;
+    if (std::strcmp (id, MELODEE_SCREEN_CLAP_HOST) == 0) return melodeeAsked = true, &screenHost;
     if (std::strcmp (id, CLAP_EXT_LOG) == 0) return &log;
     if (std::strcmp (id, CLAP_EXT_PARAMS) == 0) return &params;
     if (std::strcmp (id, CLAP_EXT_PRESET_LOAD) == 0) return &presetLoad;
@@ -2162,14 +2163,19 @@ void sameFrameReview()
         ++checks;
     }
 }
-// The pads (0.2.0). The drum map is in the binary as Melodee reads it, so a track on Machine plays its 16 pads as
-// keys 36-51 and its - / + move the bank (B 52-67, C 68-83, D 84-99). Machine has no step pads: every key that
-// sounded before 0.2.0 plays as it did (the fingerprints hold that to the bit), and KIT's keys that were silent play
-// its slots: pad (key - 36) mod 16 plays slot pad mod 8 in every bank, the very same hit.
-void padsAndBanks (const char* path)
+// The drum map (0.2.0) is in the binary as Melodee reads it, so a track on Machine plays its 16 pads as keys 36-51 and
+// its - / + move the bank (B 52-67, C 68-83, D 84-99). The SP-16 build has none of it, nor Melodee's screen: there KIT
+// names its pads with clap.note-name (tests/panel.cpp).
+void padMap (const char* path)
 {
     std::ifstream f (path, std::ios::binary);
     const std::string bytes ((std::istreambuf_iterator<char> (f)), std::istreambuf_iterator<char>());
+    if (std::strstr (factory->get_plugin_descriptor (factory, 0)->version, "-sp16.") != nullptr)
+    {
+        for (const char* text : { "pad_layout", "melodee.screen", "sample.screen" }) CHECK (bytes.find (text) == std::string::npos);
+        CHECK (! melodeeAsked);
+        return;
+    }
     const std::string mark = "{\"pad_layout\":\"drums\"";
     const size_t at = bytes.find (mark);
     CHECK (at != std::string::npos);
@@ -2194,7 +2200,13 @@ void padsAndBanks (const char* path)
     int depth = 0;
     for (char c : json) depth += c == '{' ? 1 : c == '}' ? -1 : 0;
     CHECK (depth == 0);
+}
 
+// The pads' keys (0.2.0). Machine has no step pads: every key that sounded before 0.2.0 plays as it did (the
+// fingerprints hold that to the bit), and KIT's keys that were silent play its slots: pad (key - 36) mod 16 plays slot
+// pad mod 8 in every bank, the very same hit.
+void padsAndBanks()
+{
     // Two fresh instances given `a` and `b`: bit for bit the same.
     const auto same = [] (const std::vector<std::pair<std::string, double>>& values, int a, int b, bool off) {
         std::vector<float> l1, r1, l2, r2;
@@ -2260,7 +2272,8 @@ int main (int argc, char** argv)
     fmTone (argv[2]);
     drums (argv[2]);
     kit (argv[2]);
-    padsAndBanks (argv[1]);
+    padMap (argv[1]);
+    padsAndBanks();
     barrage (argv[2]);
     struckAmpEnvelopes();
     screen();
