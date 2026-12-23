@@ -37,7 +37,7 @@ $(OUT)/ui/%.o: $(UI_DIR)/%.cpp $(wildcard $(UI_DIR)/*.h) Makefile
 	@mkdir -p $(OUT)/ui
 	$(CXX) -std=c++17 $(OPT) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Wall -Wextra -I$(UI_DIR) -c $< -o $@
 
-$(OUT)/host: tests/host.cpp tests/wav.h src/melodee_screen.h Makefile
+$(OUT)/host: tests/host.cpp tests/wav.h src/melodee_screen.h src/sample_screen.h Makefile
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++17 -O2 $(WARN) $(SCREEN) -Ithird_party/clap/include tests/host.cpp -ldl -o $@
 

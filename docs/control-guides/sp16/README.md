@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.2-sp16.2** · 18 engines · 37 presets · 8 kit slots
+**0.2.3-sp16.2** · 18 engines · 37 presets · 8 kit slots
 
 ## Play your first sound
 

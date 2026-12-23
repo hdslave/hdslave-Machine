@@ -41,7 +41,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.2-sp16.2** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.3-sp16.2** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
@@ -60,7 +60,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.2-sp16.2-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.3-sp16.2-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The ZIP installs it as `Plugins/Machine.clap`. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -210,6 +210,11 @@ Machine has no step pads, so a note plays what it played before 0.2.0; only note
 | BD, SD, CP, HH, CY/CB, EFM DRUM, GND on their own | The drum | The drum, as before |
 | KIT | Pads 1–8 slots 1–8; pads 9–16 slots 1–8 again (new) | Pad (note − 36) mod 16 plays slot pad mod 8, the same hit (new) |
 
+**Pad lights.** Since 0.2.3, on a host with the screen SDK's `pads()` (hdslaveOS and Melodee 1.1), KIT gives each pad
+its slot's machine's colour: the slot in hand full, the others at 30 %, a pad full as it strikes. Every other machine
+leaves the pads to the host. The colours are the **Drums** pad layout's: another layout, picked on the Keys page, plays
+other notes under them. Not yet run on the MPC.
+
 What it replaced, in 0.2.0:
 - KIT played 36–43 and nothing else. Pads 9–16, every other bank and every other note were silent. They now play
   one of the eight slots, the very same hit as bank A's pad for it.
@@ -264,6 +269,9 @@ What it replaced, in 0.2.0:
   pulses) settle their offset over the first 10 ms or so, as an AC-coupled output does.
 - **A voice choked by a new machine** plays out its 3 ms fade with its own sound, never the new machine's. One struck
   on that frame never sounds.
+- **A preset or a project loaded while notes sound** makes no click (since 0.2.3). Notes a new machine stops keep their
+  own filter, DRIVE and envelopes for that fade too. Notes of the same machine play on with the new values: a copy with
+  the old ones fades out across a 32-frame step as they come in.
 
 ## Presets
 
@@ -323,6 +331,8 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 - MODAL in tune in the bass at 48 and 96 kHz; the same brightness at 96 kHz as at 48;
 - MODAL and PLUCK amp attack, hold, decay and release, including their one-shot behavior in KIT;
 - no click from the filter coming back from bypass, nor from a stolen voice;
+- no click from a preset loaded over a held note (170 pairs), the same output at any block size with the load inside a
+  32-frame step, and nothing changed by loading the same preset again;
 - PLUCK's low notes at 96 kHz;
 - every parameter's text read back as itself (each Data under each machine);
 - the host's copy of a Data value right after a machine change in the same block;
@@ -354,7 +364,7 @@ meant to keep the sound must leave them as they are; `make fingerprint-update` r
 | Eight held FM voices with filter, LFO and drive | 193,988 | 4.04% |
 | FM Keys triad struck once per second | 82,087 | 1.71% |
 | Busy KIT groove | 39,659 | 0.83% |
-| Silence | 3,047 | 0.06% |
+| Silence | 3,087 | 0.06% |
 | KICK every sixteenth note | 23,577 | 0.49% |
 | GENDY with eight voices | 100,576 | 2.10% |
 | PULSAR with eight voices | 111,364 | 2.32% |
@@ -375,6 +385,9 @@ The engine reuses Data values, shared coefficients, FM tuning and MODAL resonato
 
 Copy `build/Machine.clap` to `Melodee/Plugins/hdslave/hdslave Machine.clap` on the card. Then pick it on an
 empty track: Stage, Plugin, hdslave, hdslave Machine. It needs only libc and libm.
+
+Copy `assets/picker.png` beside it as `hdslave Machine.png`: hdslaveOS 1.1 shows it in the Plug-ins picker. Other hosts
+ignore it.
 
 Not tried on the MPC Sample yet. The 0.2.0 drum map and banks are checked by the host tests, and the map by
 Melodee's own reader; nobody has played them on the MPC.

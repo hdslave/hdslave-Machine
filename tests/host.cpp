@@ -8,6 +8,7 @@
 
 #include <clap/clap.h>
 #include "../src/melodee_screen.h"
+#include "../src/sample_screen.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,8 +37,14 @@ const clap_plugin_factory* factory = nullptr;
 unsigned screenRuns = 0;
 bool melodeeAsked = false; // the plug-in looked for Melodee's screen
 int rescans = 0, presetsLoaded = 0, presetErrors = 0, processRequests = 0, flushRequests = 0;
+int padCalls = 0;
+bool mpcHost = false, padsLit = false; // a host with pad lights; the plug-in's are on
+uint32_t padColours[16] {};
 const void* hostExtension (const clap_host*, const char* id)
 {
+    static const sample_screen_host_2_t mpc { [] (const void*, uint32_t) {}, [] (const void*, uint32_t) {},
+        [] (const void*, const uint32_t c[16]) { ++padCalls; padsLit = c != nullptr; if (c) std::copy_n (c, 16, padColours); } };
+    if (mpcHost && std::strcmp (id, SAMPLE_SCREEN_CLAP_HOST_2) == 0) return &mpc;
     static const clap_host_log log { [] (const clap_host*, clap_log_severity s, const char* m) { std::printf ("  [plug-in log %d] %s\n", (int) s, m); } };
     static const clap_host_params params { [] (const clap_host*, clap_param_rescan_flags f) { rescans += (f & CLAP_PARAM_RESCAN_VALUES) != 0; },
                                            [] (const clap_host*, clap_id, clap_param_clear_flags) {}, [] (const clap_host*) { ++flushRequests; } };
@@ -989,6 +996,43 @@ void screen()
     CHECK (ids[0] == 0 && ids[1] == CLAP_INVALID_ID && ids[2] == 100); // MACHINE, SLOT (no knob), slot 1's MACH
     canvas.redraw_all = true;
     CHECK (ext->draw (m.plugin, &canvas));
+}
+
+// KIT's pads light in their slots' colours, the slot in hand bright; other machines leave the pads to the host.
+void padLights()
+{
+#if MACHINE_SCREEN
+    { Instance without; without.setup ({ { "Machine", 8 } }); without.plugin->on_main_thread (without.plugin); CHECK (padCalls == 0); }
+    mpcHost = true;
+    {
+        Instance m;
+        const auto* ext = static_cast<const melodee_screen_t*> (m.plugin->get_extension (m.plugin, SAMPLE_SCREEN_CLAP));
+        CHECK (ext != nullptr && ext == m.plugin->get_extension (m.plugin, MELODEE_SCREEN_CLAP));
+        const auto turn = [&] { m.plugin->on_main_thread (m.plugin); };
+        const auto bright = [] (int k) { return std::max ({ padColours[k] >> 16, padColours[k] >> 8 & 255, padColours[k] & 255 }) > 200; };
+        turn();
+        CHECK (! padsLit);
+        m.setup ({ { "Machine", 8 } });
+        turn();
+        CHECK (padsLit && bright (0) && bright (8) && ! bright (1) && ! bright (9));
+        std::vector<float> l, r;
+        m.render (0.05, { { 0, At::on, 36 + 10, 1.0 } }, l, r); // pad 11: slot 3
+        turn();
+        CHECK (bright (2) && bright (10) && ! bright (0));
+        const int before = padCalls;
+        m.render (0.05, { { 0, At::on, 36 + 2, 1.0 } }, l, r); // the same slot: nothing to tell
+        turn();
+        CHECK (padCalls == before);
+        const uint32_t was = padColours[2];
+        m.setup ({ { "Kit 3 Machine", std::fmod (m.value ("Kit 3 Machine") + 1.0, 12.0) } });
+        turn();
+        CHECK (padColours[2] != was && padColours[10] == padColours[2]);
+        m.setup ({ { "Machine", 1 } });
+        turn();
+        CHECK (! padsLit);
+    }
+    mpcHost = false;
+#endif
 }
 
 // The host's copy of a value: a machine and a Data set in the same block leave the host the Data's value, not the
@@ -2254,6 +2298,81 @@ void padsAndBanks()
         }
     }
 }
+
+// A preset loaded while a note sounds (0.2.3): no click, whatever filter type, drive, algorithm or machine it brings. What
+// a new machine stops fades with its own filter and drive, a held note of the same machine plays on, and the sound is the
+// same at any block size, also with the load inside a 32-frame step. A knob or a machine picked by hand keep their sound.
+void presetOverNotes()
+{
+    const char* const from[] = { "default", "fm-pad", "acid-fm", "terrain-drone", "phase-acid", "vox-choir", "pluck-harp",
+                                 "gendy-insects", "pulsar-formant", "full-organ" };
+    std::vector<std::string> to (std::begin (from), std::end (from));
+    for (const char* key : { "fm-bass", "kick", "clap", "ground-sine", "kit", "gong", "resonator-kick", "kit-low-wire" }) to.push_back (key);
+    const auto steepest = [] (const std::vector<float>& x) {
+        float s = 0.0f;
+        for (size_t i = 1; i < x.size(); ++i) s = std::max (s, std::fabs (x[i] - x[i - 1]));
+        return s;
+    };
+    const auto sameMachine = [] (const std::string& a, const std::string& b) {
+        const auto fm = [] (const std::string& k) { return k == "default" || k.compare (0, 3, "fm-") == 0 || k == "acid-fm"; };
+        return fm (a) && fm (b);
+    };
+    std::vector<float> l, r;
+    for (const char* a : from)
+        for (const auto& b : to)
+        {
+            if (a == b) continue;
+            Instance synth;
+            CHECK (synth.loadPreset (a));
+            synth.render (0.5, { { 0, At::on, 48, 0.8 } }, l, r);
+            const std::vector<float> before (l.end() - 9600, l.end());
+            CHECK (synth.loadPreset (b.c_str()));
+            synth.render (0.01, {}, l, r);
+            std::vector<float> change (1, before.back());
+            change.insert (change.end(), l.begin(), l.end());
+            synth.render (0.2, {}, l, r);
+            const float step = steepest (change), usual = std::max (steepest (before), steepest (l));
+            const bool click = step > 0.05f && step > 3.0f * usual;
+            CHECK (! click);
+            if (click) std::printf ("  %s -> %s: a step of %.3f, %.3f around it\n", a, b.c_str(), step, usual);
+            CHECK ((rms (l) > 0.001) == sameMachine (a, b)); // a new machine stops the note, the same one holds it
+        }
+    // Block sizes: the load at frame 1000, eight frames into a step, over a chord with a voice let go and one being stolen.
+    const char* const pairs[][2] = { { "acid-fm", "fm-pad" }, { "pluck-harp", "pluck-bass" }, { "marimba", "gong" }, { "gendy-insects", "gendy-buzz" },
+                                     { "terrain-drone", "gendy-insects" }, { "kit", "kit-low-wire" }, { "gendy-insects", "kit" } };
+    for (const auto& pair : pairs)
+    {
+        std::vector<At> notes;
+        for (int k = 0; k < 8; ++k) notes.push_back ({ (uint64_t) k, At::on, (pair[0][0] == 'k' ? 36 : 40) + k, 0.8 });
+        notes.push_back ({ 800, At::off, 41 });
+        notes.push_back ({ 960, At::on, 60, 0.7 });
+        uint64_t first = 0;
+        for (uint32_t block : { 128u, 1u, 37u, 4096u })
+        {
+            Instance synth;
+            CHECK (synth.loadPreset (pair[0]));
+            synth.render (1000.5 / 48000.0, notes, l, r, block);
+            uint64_t h = hash (l, r);
+            CHECK (synth.loadPreset (pair[1]));
+            synth.render (0.1, { { 3, At::on, 43, 0.8 } }, l, r, block);
+            CHECK (finite (l) && finite (r) && peak (l) > 0.001);
+            h = h * 31 + hash (l, r);
+            if (block == 128) first = h;
+            CHECK (h == first);
+        }
+    }
+    // The same preset again changes nothing: to the bit as if it had not been loaded.
+    std::vector<float> kept, ignored;
+    for (std::vector<float>* out : { &kept, &l })
+    {
+        Instance synth;
+        CHECK (synth.loadPreset ("acid-fm"));
+        synth.render (0.1, { { 0, At::on, 48, 0.8 } }, ignored, r);
+        if (out == &l) CHECK (synth.loadPreset ("acid-fm"));
+        synth.render (0.1, {}, *out, r);
+    }
+    CHECK (kept == l);
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -2277,6 +2396,7 @@ int main (int argc, char** argv)
     barrage (argv[2]);
     struckAmpEnvelopes();
     screen();
+    padLights();
     hostCopies();
     refusedReports();
     engineFindings();
@@ -2288,6 +2408,7 @@ int main (int argc, char** argv)
     dataAtNote();
     reviewFixes();
     sameFrameReview();
+    presetOverNotes();
     blockSizes();
     blockSizesBarrage();
     fuzz();

@@ -47,6 +47,9 @@ struct Plugin
     // The main thread's writes come as a set (a state, a preset, an edit and the Data its machine resets): odd while
     // one is being written, so the audio thread never takes half of one (a seqlock).
     std::atomic<uint32_t> mainSeq { 0 };
+    // The states and presets loaded so far, and [audio thread] how many of them the engine has taken.
+    std::atomic<uint32_t> loads { 0 };
+    uint32_t loadsTaken = 0;
     float applied[paramCount] {};
     Engine engine;
     bool active = false;
@@ -612,6 +615,7 @@ void setAll (Plugin& p, const float* values, uint8_t before)
 {
     p.beforeKit.store (before, std::memory_order_relaxed);
     beginMain (p);
+    p.loads.fetch_add (1, std::memory_order_relaxed);
     for (uint32_t i = 0; i < paramCount; ++i) p.values[i].store (values[i], std::memory_order_relaxed);
     endMain (p);
     if (! p.active) // not processing: the engine takes them now; otherwise at the next block
@@ -784,18 +788,22 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
         const uint32_t seq = p.mainSeq.load (std::memory_order_acquire);
         float set[paramCount];
         for (uint32_t i = 0; i < paramCount; ++i) set[i] = p.values[i].load (std::memory_order_relaxed);
+        const uint32_t loads = p.loads.load (std::memory_order_relaxed);
         std::atomic_thread_fence (std::memory_order_acquire);
         if ((seq & 1) != 0 || p.mainSeq.load (std::memory_order_relaxed) != seq)
             p.mainChanged.store (true, std::memory_order_relaxed);
         else
         {
             const int machineRow = paramIndex (ParamId::machine);
+            bool moved = false;
             for (int pass = 0; pass < 2; ++pass)
                 for (uint32_t i = 0; i < paramCount; ++i)
                 {
                     if ((pass == 0) != ((int) i == machineRow)) continue;
-                    if (set[i] != p.applied[i]) p.applied[i] = set[i], p.engine.set (paramAt (i).id, set[i]);
+                    if (set[i] != p.applied[i]) p.applied[i] = set[i], p.engine.set (paramAt (i).id, set[i]), moved = true;
                 }
+            if (moved && loads != p.loadsTaken) p.engine.crossOver();
+            p.loadsTaken = loads;
         }
     }
 
