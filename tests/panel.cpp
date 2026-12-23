@@ -15,7 +15,7 @@
 namespace
 {
 using namespace machine;
-unsigned redraws, flushes, marks;
+unsigned redraws, flushes, marks, callbacks, renames;
 uint32_t page = CLAP_INVALID_ID;
 std::set<uint32_t> gestures, reports;
 int available = 1000;
@@ -27,6 +27,8 @@ const void* extensions (const clap_host*, const char* id)
     if (!std::strcmp (id, CLAP_EXT_STATE)) return &state;
     static const clap_host_params params {[] (const clap_host*, uint32_t) {}, nullptr, [] (const clap_host*) { ++flushes; }};
     static const clap_host_remote_controls remote {nullptr, [] (const clap_host*, clap_id id) { page = id; }};
+    static const clap_host_note_name noteName {[] (const clap_host*) { ++renames; }};
+    if (!std::strcmp (id, CLAP_EXT_NOTE_NAME)) return &noteName;
     if (!std::strcmp (id, SIXTEEN_EXT_SCREEN_HOST)) return &s;
     if (!std::strcmp (id, CLAP_EXT_PARAMS)) return &params;
     if (!std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS)) return &remote;
@@ -65,7 +67,7 @@ int main (int argc, char** argv)
     assert (entry && entry->init (argv[1]));
     auto* factory = static_cast<const clap_plugin_factory*> (entry->get_factory (CLAP_PLUGIN_FACTORY_ID));
     const clap_host host {CLAP_VERSION, nullptr, "Touch", "test", "", "1", extensions,
-                          [] (const clap_host*) {}, [] (const clap_host*) {}, [] (const clap_host*) {}};
+                          [] (const clap_host*) {}, [] (const clap_host*) {}, [] (const clap_host*) { ++callbacks; }};
     auto* p = factory->create_plugin (factory, &host, "com.hdslave.machine");
     assert (p && p->init (p));
     auto* s = static_cast<const sixteen_plugin_screen_t*> (p->get_extension (p, SIXTEEN_EXT_SCREEN));
@@ -93,6 +95,24 @@ int main (int argc, char** argv)
     };
     auto value = [&] (uint32_t id) { double v; assert (params->get_value (p, id, &v)); return v; };
     auto tap = [&] (int x, int y) { assert (s->touch (p, 0, x, y)); s->touch (p, 2, x, y); };
+    // KIT names its pads for the host, and tells it once when a name changes. No other machine names any.
+    auto* names = static_cast<const clap_plugin_note_name*> (p->get_extension (p, CLAP_EXT_NOTE_NAME));
+    assert (names);
+    auto padsNamed = [&] (unsigned changes) {
+        const unsigned before = renames;
+        if (callbacks) callbacks = 0, p->on_main_thread (p);
+        assert (renames - before == changes);
+        clap_note_name name {};
+        const bool isKit = value (ParamId::machine) == kit;
+        assert (names->count (p) == (isKit ? 16u : 0u) && !names->get (p, names->count (p), &name));
+        for (unsigned pad = 0; pad < names->count (p); ++pad)
+        {
+            assert (names->get (p, pad, &name) && name.key == int (36 + pad) && name.port == -1 && name.channel == -1);
+            const auto plays = std::to_string (pad % 8 + 1) + " " + slotNames[int (value (kitId (pad % 8, ParamId::kitMachine)))];
+            assert (name.name == plays);
+        }
+    };
+    padsNamed (0);
     constexpr uint32_t guard = 0x12345678;
     constexpr int stride = 791;
     std::vector<uint32_t> pixels (stride * 286, guard);
@@ -193,6 +213,7 @@ int main (int argc, char** argv)
     assert (gestures.size() == 1 && reports.empty());
     flush();
     assert (gestures.size() == 2 && reports.size() == 2);
+    padsNamed (0); // No machine changed.
     frame ("xy");
     // The plot must resolve pixels within the old 2x2 blocks.
     bool detail = false;
@@ -234,6 +255,7 @@ int main (int argc, char** argv)
     assert (s->selector_push (p) && s->selector_turn (p, 8) && s->selector_push (p));
     flush();
     assert (value (ParamId::machine) == kit && reports.count (ParamId::machine));
+    padsNamed (1);
     frame ("kit");
     assert (marks == 4);
     tap (160, 118);
@@ -242,6 +264,7 @@ int main (int argc, char** argv)
     tap (720, 215);
     flush();
     assert (value (kitId (3, ParamId::kitMachine)) == 11 && reports.size() == 11);
+    padsNamed (1);
     frame ("slot-kick");
     tap (385, 20);
     s->touch (p, 0, 335, 86);
@@ -257,6 +280,7 @@ int main (int argc, char** argv)
     assert (!s->touch (p, 2, 540, 251));
     flush();
     assert (gestures.empty() && reports.empty() && value (kitId (1, ParamId::kitPan)) == 0);
+    padsNamed (1); // The preset left KIT.
     frame ("pad");
     assert (marks == 6); // Loading a preset cancels the unfinished pan edit.
     // Simulate finger-up just as the audio thread's try_push refuses a held value.
@@ -306,7 +330,11 @@ int main (int argc, char** argv)
         kitId (3, ParamId::kitMachine), nullptr, -1, -1, -1, -1, 0};
     auto automation = notes;
     automation.ctx = &change;
+    padsNamed (1);
     params->flush (p, &automation, &out);
+    padsNamed (1); // Automation of a slot's voice.
+    params->flush (p, &automation, &out);
+    padsNamed (0); // The same voice again.
     frame();
     assert (s->selector_turn (p, 1));
     flush();

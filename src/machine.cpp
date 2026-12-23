@@ -125,6 +125,8 @@ struct Plugin
     // Single writer, process or active flush. An odd value covers a host
     // parameter change and the Data resets caused by a machine change.
     std::atomic<uint32_t> automationSeq {0};
+    const clap_host_note_name* hostNames = nullptr;
+    uint64_t namesTold = 0; // The pad names the host last read or was told of. Main thread.
 #endif
 #if MACHINE_SCREEN || MACHINE_SP16
     ui::Model model {};
@@ -400,6 +402,7 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
             const bool reset = selector && newMachine (p, info.id, before, value, true);
 #if MACHINE_SP16
             p.automationSeq.store (seq + 2, std::memory_order_release);
+            if (selector) askNames (p);
 #endif
             if (reset) tellDefaults (p, info.id, time, out);
             // A later host edit supersedes a default we already sent.
@@ -799,6 +802,7 @@ void setAll (Plugin& p, const float* values, uint8_t before)
     if (! p.active) // not processing: the engine takes them now; otherwise at the next block
         for (uint32_t i = 0; i < paramCount; ++i) p.applied[i] = values[i], p.engine.set (paramAt (i).id, values[i]);
 #if MACHINE_SP16
+    askNames (p);
     if (finish) wakePanel (p);
 #endif
 }
@@ -941,6 +945,9 @@ bool pluginInit (const clap_plugin* plugin)
         p.applied[i] = paramAt (i).def;
         p.engine.set (paramAt (i).id, paramAt (i).def);
     }
+#if MACHINE_SP16
+    p.namesTold = padNames (p);
+#endif
     return true;
 }
 
@@ -1081,6 +1088,7 @@ const void* pluginExtension (const clap_plugin*, const char* id)
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &screen1;
     if (std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS) == 0 || std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS_COMPAT) == 0)
         return &remotes;
+    if (std::strcmp (id, CLAP_EXT_NOTE_NAME) == 0) return &noteNames;
 #endif
     return nullptr;
 }
@@ -1101,6 +1109,9 @@ const clap_plugin* factoryCreate (const clap_plugin_factory*, const clap_host* h
     p->host = host;
     p->clap = { &descriptor, p, pluginInit, pluginDestroy, pluginActivate, pluginDeactivate, pluginStart, pluginStop,
                 pluginReset, pluginProcess, pluginExtension, pluginMainThread };
+#if MACHINE_SP16
+    p->clap.on_main_thread = tellNames;
+#endif
     return &p->clap;
 }
 

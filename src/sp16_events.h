@@ -12,6 +12,45 @@ void initPanel (Plugin& p)
     a.remote = static_cast<const clap_host_remote_controls*> (p.host->get_extension (p.host, CLAP_EXT_REMOTE_CONTROLS));
     if (!a.remote)
         a.remote = static_cast<const clap_host_remote_controls*> (p.host->get_extension (p.host, CLAP_EXT_REMOTE_CONTROLS_COMPAT));
+    p.hostNames = static_cast<const clap_host_note_name*> (p.host->get_extension (p.host, CLAP_EXT_NOTE_NAME));
+}
+
+// KIT names its sixteen pads, each by the slot it plays: pads 9-16 are slots 1-8 again (playKey). The other machines
+// follow the note and name none. padNames() is what the names are made of: 0 off KIT, else a mark and the slots' kinds.
+uint64_t padNames (const Plugin& p)
+{
+    uint64_t names = 0;
+    if (machineOf (p) == kit)
+        for (unsigned slot = 0; slot < kitSlots; ++slot)
+            names = names << 7 | 64 | slotMachineOf (p, slot);
+    return names;
+}
+
+uint32_t noteNameCount (const clap_plugin* plugin) { return machineOf (of (plugin)) == kit ? padCount : 0; }
+bool noteNameGet (const clap_plugin* plugin, uint32_t pad, clap_note_name* name)
+{
+    if (! name || pad >= noteNameCount (plugin)) return false;
+    const unsigned slot = pad % kitSlots;
+    *name = {};
+    std::snprintf (name->name, sizeof (name->name), "%u %s", slot + 1, kindNames[slotMachineOf (of (plugin), slot)]);
+    name->port = name->channel = -1;
+    name->key = int16_t (padFirstKey + pad);
+    return true;
+}
+const clap_plugin_note_name noteNames {noteNameCount, noteNameGet};
+
+// Either thread: a machine may have changed. The host reads the names again on the main thread, when they did.
+void askNames (Plugin& p)
+{
+    if (p.hostNames && p.hostNames->changed && p.host->request_callback) p.host->request_callback (p.host);
+}
+void tellNames (const clap_plugin* plugin)
+{
+    auto& p = of (plugin);
+    const auto names = padNames (p);
+    if (names == p.namesTold) return;
+    p.namesTold = names;
+    if (p.hostNames && p.hostNames->changed) p.hostNames->changed (p.host);
 }
 
 void redraw (Plugin& p)
@@ -133,6 +172,7 @@ void editPanel (Plugin& p, uint32_t id, float value, bool held)
         p.panel.report[index].store (token | Panel::Changed | (held ? Panel::Held : 0u), std::memory_order_release);
     });
     endMain (p);
+    if (par.text == Text::machine || par.text == Text::kitMachine) askNames (p);
     if (held) p.panel.dragChanged = true;
     else markPanelDirty (p);
     wakePanel (p);
