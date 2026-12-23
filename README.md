@@ -362,7 +362,7 @@ meant to keep the sound must leave them as they are; `make fingerprint-update` r
 | Eight held FM voices with filter, LFO and drive | 193,988 | 4.04% |
 | FM Keys triad struck once per second | 82,087 | 1.71% |
 | Busy KIT groove | 39,659 | 0.83% |
-| Silence | 3,047 | 0.06% |
+| Silence | 3,087 | 0.06% |
 | KICK every sixteenth note | 23,577 | 0.49% |
 | GENDY with eight voices | 100,576 | 2.10% |
 | PULSAR with eight voices | 111,364 | 2.32% |
