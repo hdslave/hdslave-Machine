@@ -288,6 +288,21 @@ Rect fieldRect (const Fields& f, int i)
 }
 int cell (int pos, int length, int count) { return ((pos + 1) * count - 1) / length; }
 
+// A touch at `x` on the focused row's value opens its list. On its name it only focuses the row.
+bool onList (const Plugin& p, int x)
+{
+    const Row* row = selectedRow (p);
+    if (p.panel.drag[1] != none || !row || row->steps <= 1 || row->steps > 24) return false;
+    const Fields f (p);
+    for (int i = 0; i < f.n; ++i)
+        if (f.rows[i] == row)
+        {
+            const Rect b = fieldRect (f, i);
+            return x >= b.x + b.w - 127;
+        }
+    return false;
+}
+
 bool input (const void* plugin, int32_t phase, int32_t x, int32_t y)
 {
     auto& p = get (plugin);
@@ -363,14 +378,22 @@ bool input (const void* plugin, int32_t phase, int32_t x, int32_t y)
         a.x = x;
         a.y = y;
         a.moved = false;
+        if (a.drag[1] != none) holdBoth (p);
         return true;
     }
     if (a.drag[0] == none) return false;
-    const int dx = x - a.x, dy = a.y - y;
-    if (!a.moved && std::max (std::abs (dx), std::abs (dy)) >= 4)
+    int dx = x - a.x, dy = a.y - y;
+    if (!a.moved)
     {
-        a.moved = true;
-        a.horizontal = std::abs (dx) >= std::abs (dy);
+        // A finger drifts while it taps. A tap that opens a list may move this far, and a drag from
+        // there starts where it got to. Everything else follows the finger at once.
+        const bool list = onList (p, a.x);
+        if (std::max (std::abs (dx), std::abs (dy)) >= (list ? 25 : 4))
+        {
+            a.moved = true;
+            a.horizontal = std::abs (dx) >= std::abs (dy);
+            if (list) a.x = x, a.y = y, dx = dy = 0;
+        }
     }
     if (a.moved)
     {
@@ -387,19 +410,7 @@ bool input (const void* plugin, int32_t phase, int32_t x, int32_t y)
     }
     if (phase == SIXTEEN_TOUCH_UP)
     {
-        const Row* row = selectedRow (p);
-        // Only a tap on the value opens its choices. A tap on the name just focuses it.
-        bool choices = false;
-        if (!a.moved && a.drag[1] == none && row && row->steps > 1 && row->steps <= 24)
-        {
-            const Fields f (p);
-            for (int i = 0; i < f.n; ++i)
-                if (f.rows[i] == row)
-                {
-                    const Rect b = fieldRect (f, i);
-                    choices = a.x >= b.x + b.w - 127;
-                }
-        }
+        const bool choices = !a.moved && onList (p, a.x);
         if (a.drag[1] != none) a.invalid = true;
         endDrag (p);
         if (choices) menu (p, Menu::Choices);

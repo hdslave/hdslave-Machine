@@ -390,6 +390,42 @@ int main (int argc, char** argv)
             }
         }
     }
+    // Both axes of the plot are held from the touch itself. A tap there edits nothing.
+    assert (presets->from_location (p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "fm-pad"));
+    flush();
+    tap (525, 20);
+    const unsigned marked = marks;
+    assert (s->touch (p, 0, 120, 140));
+    flush();
+    assert (gestures.size() == 2 && gestures.count (ParamId::filterFreq) && reports.empty());
+    s->touch (p, 2, 120, 140);
+    flush();
+    assert (gestures.empty() && reports.empty() && marks == marked);
+    // A finger drifts while it taps the filter's type: the list still opens. Farther out it drags the type.
+    const double type = value (ParamId::filterType);
+    tap (450, 160);
+    frame();
+    const auto list = pixels;
+    tap (700, 22);
+    frame();
+    assert (pixels != list);
+    assert (s->touch (p, 0, 450, 160));
+    s->touch (p, 1, 468, 176);
+    s->touch (p, 2, 440, 144);
+    frame();
+    assert (pixels == list && value (ParamId::filterType) == type && marks == marked);
+    tap (700, 22);
+    const int way = type > 0 ? -1 : 1;
+    assert (s->touch (p, 0, 450, 160));
+    s->touch (p, 1, 450 + way * 30, 160);
+    assert (value (ParamId::filterType) == type); // It starts where the finger got to.
+    s->touch (p, 1, 450 + way * 170, 160);
+    s->touch (p, 2, 450 + way * 170, 160);
+    assert (value (ParamId::filterType) != type);
+    frame();
+    assert (pixels != list);
+    flush();
+    assert (gestures.empty() && marks == marked + 1);
     s->on_close (p);
     std::fill (pixels.begin(), pixels.end(), guard);
     s->on_open (p, 390, 143);
@@ -410,5 +446,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 139 controls, KIT automation, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 139 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

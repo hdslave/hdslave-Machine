@@ -114,6 +114,14 @@ void markPanelDirty (Plugin& p)
     if (state && state->mark_dirty) state->mark_dirty (p.host);
 }
 
+// The plot moves two values. Both are held from the touch itself, before their first values.
+void holdBoth (Plugin& p)
+{
+    for (const auto id : p.panel.drag)
+        p.panel.report[paramIndex (id)].fetch_or (Panel::Held, std::memory_order_release);
+    wakePanel (p);
+}
+
 void endDrag (Plugin& p)
 {
     bool ended = false;
@@ -200,8 +208,11 @@ void sendPanel (Plugin& p, const clap_output_events* out, uint32_t time)
         unsigned flags = mailbox.load (std::memory_order_acquire);
         if (!flags && !a.begun[i]) continue;
         const auto id = paramAt (i).id;
-        if ((flags & Panel::Changed) && !a.begun[i])
+        if ((flags & (Panel::Changed | Panel::Held)) && !a.begun[i])
+        {
             a.begun[i] = pushGesture (out, time, id, true);
+            retry |= !a.begun[i];
+        }
         if (flags & (Panel::Changed | Panel::Default))
         {
             const bool automatic = flags & Panel::Default;
