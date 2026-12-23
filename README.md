@@ -267,6 +267,9 @@ What it replaced, in 0.2.0:
   pulses) settle their offset over the first 10 ms or so, as an AC-coupled output does.
 - **A voice choked by a new machine** plays out its 3 ms fade with its own sound, never the new machine's. One struck
   on that frame never sounds.
+- **A preset or a project loaded while notes sound** makes no click (since 0.2.3). Notes a new machine stops keep their
+  own filter, DRIVE and envelopes for that fade too. Notes of the same machine play on with the new values: a copy with
+  the old ones fades out across a 32-frame step as they come in.
 
 ## Presets
 
@@ -326,6 +329,8 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 - MODAL in tune in the bass at 48 and 96 kHz; the same brightness at 96 kHz as at 48;
 - MODAL and PLUCK amp attack, hold, decay and release, including their one-shot behavior in KIT;
 - no click from the filter coming back from bypass, nor from a stolen voice;
+- no click from a preset loaded over a held note (170 pairs), the same output at any block size with the load inside a
+  32-frame step, and nothing changed by loading the same preset again;
 - PLUCK's low notes at 96 kHz;
 - every parameter's text read back as itself (each Data under each machine);
 - the host's copy of a Data value right after a machine change in the same block;

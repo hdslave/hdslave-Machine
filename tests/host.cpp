@@ -2286,6 +2286,81 @@ void padsAndBanks (const char* path)
         }
     }
 }
+
+// A preset loaded while a note sounds (0.2.3): no click, whatever filter type, drive, algorithm or machine it brings. What
+// a new machine stops fades with its own filter and drive, a held note of the same machine plays on, and the sound is the
+// same at any block size, also with the load inside a 32-frame step. A knob or a machine picked by hand keep their sound.
+void presetOverNotes()
+{
+    const char* const from[] = { "default", "fm-pad", "acid-fm", "terrain-drone", "phase-acid", "vox-choir", "pluck-harp",
+                                 "gendy-insects", "pulsar-formant", "full-organ" };
+    std::vector<std::string> to (std::begin (from), std::end (from));
+    for (const char* key : { "fm-bass", "kick", "clap", "ground-sine", "kit", "gong", "resonator-kick", "kit-low-wire" }) to.push_back (key);
+    const auto steepest = [] (const std::vector<float>& x) {
+        float s = 0.0f;
+        for (size_t i = 1; i < x.size(); ++i) s = std::max (s, std::fabs (x[i] - x[i - 1]));
+        return s;
+    };
+    const auto sameMachine = [] (const std::string& a, const std::string& b) {
+        const auto fm = [] (const std::string& k) { return k == "default" || k.compare (0, 3, "fm-") == 0 || k == "acid-fm"; };
+        return fm (a) && fm (b);
+    };
+    std::vector<float> l, r;
+    for (const char* a : from)
+        for (const auto& b : to)
+        {
+            if (a == b) continue;
+            Instance synth;
+            CHECK (synth.loadPreset (a));
+            synth.render (0.5, { { 0, At::on, 48, 0.8 } }, l, r);
+            const std::vector<float> before (l.end() - 9600, l.end());
+            CHECK (synth.loadPreset (b.c_str()));
+            synth.render (0.01, {}, l, r);
+            std::vector<float> change (1, before.back());
+            change.insert (change.end(), l.begin(), l.end());
+            synth.render (0.2, {}, l, r);
+            const float step = steepest (change), usual = std::max (steepest (before), steepest (l));
+            const bool click = step > 0.05f && step > 3.0f * usual;
+            CHECK (! click);
+            if (click) std::printf ("  %s -> %s: a step of %.3f, %.3f around it\n", a, b.c_str(), step, usual);
+            CHECK ((rms (l) > 0.001) == sameMachine (a, b)); // a new machine stops the note, the same one holds it
+        }
+    // Block sizes: the load at frame 1000, eight frames into a step, over a chord with a voice let go and one being stolen.
+    const char* const pairs[][2] = { { "acid-fm", "fm-pad" }, { "pluck-harp", "pluck-bass" }, { "marimba", "gong" }, { "gendy-insects", "gendy-buzz" },
+                                     { "terrain-drone", "gendy-insects" }, { "kit", "kit-low-wire" }, { "gendy-insects", "kit" } };
+    for (const auto& pair : pairs)
+    {
+        std::vector<At> notes;
+        for (int k = 0; k < 8; ++k) notes.push_back ({ (uint64_t) k, At::on, (pair[0][0] == 'k' ? 36 : 40) + k, 0.8 });
+        notes.push_back ({ 800, At::off, 41 });
+        notes.push_back ({ 960, At::on, 60, 0.7 });
+        uint64_t first = 0;
+        for (uint32_t block : { 128u, 1u, 37u, 4096u })
+        {
+            Instance synth;
+            CHECK (synth.loadPreset (pair[0]));
+            synth.render (1000.5 / 48000.0, notes, l, r, block);
+            uint64_t h = hash (l, r);
+            CHECK (synth.loadPreset (pair[1]));
+            synth.render (0.1, { { 3, At::on, 43, 0.8 } }, l, r, block);
+            CHECK (finite (l) && finite (r) && peak (l) > 0.001);
+            h = h * 31 + hash (l, r);
+            if (block == 128) first = h;
+            CHECK (h == first);
+        }
+    }
+    // The same preset again changes nothing: to the bit as if it had not been loaded.
+    std::vector<float> kept, ignored;
+    for (std::vector<float>* out : { &kept, &l })
+    {
+        Instance synth;
+        CHECK (synth.loadPreset ("acid-fm"));
+        synth.render (0.1, { { 0, At::on, 48, 0.8 } }, ignored, r);
+        if (out == &l) CHECK (synth.loadPreset ("acid-fm"));
+        synth.render (0.1, {}, *out, r);
+    }
+    CHECK (kept == l);
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -2320,6 +2395,7 @@ int main (int argc, char** argv)
     dataAtNote();
     reviewFixes();
     sameFrameReview();
+    presetOverNotes();
     blockSizes();
     blockSizesBarrage();
     fuzz();
