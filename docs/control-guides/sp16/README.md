@@ -4,7 +4,7 @@
 
 ## Play your first sound
 
-1. Unzip the package at the root of your USB drive. Keep one copy of `Plugins/Machine.clap`. The guide and licences go in `PluginDocs/hdslave Machine-docs/`.
+1. Unzip the download on your computer. On the USB stick you start DriftOS from, open the `Plugins` folder (make it at the root of the stick if there is none) and drag `Machine.clap` and the `Machine` folder into it. If the computer asks, replace the older copies of these two. This guide and the licences are in `Machine/docs/`.
 2. In DriftOS, select **hdslave Machine** on an instrument track and open the editor.
 3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. For a low kick, long hats and two toms, try **Kit Low Wire Alt**. Use the host preset browser to switch sounds.
 

@@ -20,13 +20,21 @@ cp LICENSE.txt "$stage/docs/licenses/LICENSE-hdslave-plugin.txt"
 cat > "$stage/docs/INSTALL.txt" <<EOF
 hdslave Machine $version for SP-16
 
-Extract the ZIP at the root of the USB stick. Keep one copy of
-Plugins/Machine.clap. The guide, screen images and licenses belong in
-PluginDocs/hdslave Machine-docs/.
+1. Unzip this file on your computer.
+2. On the USB stick you start DriftOS from, open the Plugins folder. If the
+   stick has none, make it at the root of the stick.
+3. Drag these two into the Plugins folder:
+     Machine.clap
+     Machine   (a folder: this file, the guide and the licenses are in it)
+   If the computer asks, replace the older copies of these two.
+4. Eject the stick before you pull it out.
 
 In DriftOS, choose Track Type > Plugin > Select Plugin, select hdslave
 Machine and choose Open UI. See README.md for the touch controls, encoder
 banks and volume settings.
+
+Older releases kept the guide in PluginDocs/hdslave Machine-docs on the
+stick. You can delete that folder.
 EOF
 # Point the repository notices at the copies shipped with the guide. The SP-16 build has no Melodee page, so its header's
 # notice and licence stay out.
@@ -44,4 +52,4 @@ if LC_ALL=C grep -aEq 'melodee\.screen|sample\.screen|pad_layout' "$stage/Machin
     echo "The SP-16 ZIP would carry another device's screen or text" >&2
     exit 1
 fi
-sh "$sdk/template/package.sh" --name "hdslave Machine" "$stage/Machine.clap" "$stage/docs" "build/Machine-$version-SP-16.zip"
+sh "$sdk/template/package.sh" "$stage/Machine.clap" "$stage/docs" "build/Machine-$version-SP-16.zip"

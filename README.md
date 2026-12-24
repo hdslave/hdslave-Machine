@@ -63,7 +63,7 @@ tools/package-sp16.sh ../sp16plugins
 ../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.3-sp16.2-SP-16.zip
 ```
 
-`make sp16` builds just the plug-in. The ZIP installs it as `Plugins/Machine.clap`. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
+`make sp16` builds just the plug-in. The contents of the ZIP, `Machine.clap` and the `Machine` folder with the guide and licences, are dragged into the stick's `Plugins` folder. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
 
 The SP-16 header and pickers use the original masters from `assets/explore`. Each engine has a 156 × 52 print and three proportional emblems sized for the header, machine picker and slot picker. Graph lines are drawn directly at display resolution. The checked-in artwork needs no runtime image decoder.
 
