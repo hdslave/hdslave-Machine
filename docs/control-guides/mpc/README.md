@@ -2,7 +2,7 @@
 
 Select one of 18 engines. Its Data controls change with the engine, then feed the shared voice section.
 
-Interface version **0.2.1**. Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
+Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the list of names](../../../README.md#machines). Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
 
 [![Machine on MPC Sample with labeled controls](overview.webp)](overview.webp)
 

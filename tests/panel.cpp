@@ -108,7 +108,9 @@ int main (int argc, char** argv)
         for (unsigned pad = 0; pad < names->count (p); ++pad)
         {
             assert (names->get (p, pad, &name) && name.key == int (36 + pad) && name.port == -1 && name.channel == -1);
-            const auto plays = std::to_string (pad % 8 + 1) + " " + slotNames[int (value (kitId (pad % 8, ParamId::kitMachine)))];
+            // Short enough for a pad: a host's cell holds about eight letters beside the number.
+            static const char* const labels[] = {"KICK", "SNARE", "CLAP", "HI-HAT", "CYM/CB", "FM", "TONE", "MALLET", "PLUCK", "VOWEL", "PULSAR", "R-KICK"};
+            const auto plays = std::to_string (pad % 8 + 1) + " " + labels[int (value (kitId (pad % 8, ParamId::kitMachine)))];
             assert (name.name == plays);
         }
     };

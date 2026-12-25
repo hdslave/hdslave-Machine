@@ -26,13 +26,18 @@ uint64_t padNames (const Plugin& p)
     return names;
 }
 
+// A host writes these on its pads, which have room for about eight letters beside the slot's number: the machines' names,
+// shortened. In slotKinds' order.
+constexpr const char* padLabels[] = {"KICK", "SNARE", "CLAP", "HI-HAT", "CYM/CB", "FM", "TONE", "MALLET", "PLUCK", "VOWEL", "PULSAR", "R-KICK"};
+static_assert (sizeof (padLabels) / sizeof (padLabels[0]) == slotKindCount);
+
 uint32_t noteNameCount (const clap_plugin* plugin) { return machineOf (of (plugin)) == kit ? padCount : 0; }
 bool noteNameGet (const clap_plugin* plugin, uint32_t pad, clap_note_name* name)
 {
     if (! name || pad >= noteNameCount (plugin)) return false;
     const unsigned slot = pad % kitSlots;
     *name = {};
-    std::snprintf (name->name, sizeof (name->name), "%u %s", slot + 1, kindNames[slotMachineOf (of (plugin), slot)]);
+    std::snprintf (name->name, sizeof (name->name), "%u %s", slot + 1, padLabels[slotIndexOf (slotMachineOf (of (plugin), slot))]);
     name->port = name->channel = -1;
     name->key = int16_t (padFirstKey + pad);
     return true;

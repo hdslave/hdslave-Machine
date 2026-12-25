@@ -42,15 +42,15 @@ struct VoiceLabel {
     const char *title;
     const char *description;
 };
-constexpr VoiceLabel labels[] = {{"FM TONE", "4-OPERATOR FM"},     {"BASS DRUM", "BD / PITCH SWEEP"},
-                                 {"SNARE", "SD / BODY + NOISE"},   {"CLAP", "CP / NOISE BURSTS"},
-                                 {"HI-HAT", "HH / METAL + NOISE"}, {"CYMBAL", "6 METAL OSCILLATORS"},
-                                 {"FM DRUM", "EFM / PITCHED HIT"}, {"GROUND", "SINE, NOISE, IMPULSE"},
-                                 {"KIT", "8 DRUM SLOTS"},          {"TERRAIN", "ORBITING A SURFACE"},
-                                 {"PHASE", "VECTOR PHASESHAPER"},  {"VOX", "VOWEL SYNTH"},
-                                 {"MODAL", "STRUCK RESONATOR"},    {"PLUCK", "PLUCKED STRING"},
-                                 {"GENDY", "RANDOM-WALK SYNTH"},   {"PULSAR", "GATED PULSE TRAIN"},
-                                 {"ORGAN", "8 DRAWBARS"},          {"KICK", "PULSE RESONATOR"}};
+constexpr VoiceLabel labels[] = {{"FM TONE", "4-OPERATOR FM"},      {"PUNCH KICK", "SWEPT SINE + CLICK"},
+                                 {"SNARE", "BODY + NOISE"},         {"CLAP", "NOISE BURSTS"},
+                                 {"HI-HAT", "METAL + NOISE"},       {"CYMBAL", "6 METAL OSCILLATORS"},
+                                 {"FM DRUM", "2-OPERATOR FM HIT"},  {"RAW TONE", "SINE, NOISE, IMPULSE"},
+                                 {"KIT", "8 DRUM SLOTS"},           {"TERRAIN", "ORBITING A SURFACE"},
+                                 {"PHASEBEND", "VECTOR PHASESHAPER"}, {"VOWEL", "TWO-FORMANT VOICE"},
+                                 {"MALLET", "STRUCK RESONATOR"},    {"PLUCK", "PLUCKED STRING"},
+                                 {"WANDER", "RANDOM-WALK SYNTH"},   {"PULSAR", "GATED PULSE TRAIN"},
+                                 {"ORGAN", "8 DRAWBARS"},           {"RESO KICK", "PULSE RESONATOR"}};
 static_assert(std::size(labels) == machineCount && std::size(art::banners) == machineCount);
 
 bool cowbell(const Model &m, int voice) {

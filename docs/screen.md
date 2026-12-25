@@ -32,6 +32,12 @@ The 17-machine edition appends TERRAIN, PHASE, VOX, MODAL, PLUCK, GENDY, PULSAR 
 
 KICK follows ORGAN as machine 17 (18/18 on the display). Its two pressure plates are the approved emblem. The chart shows the excitation pulse, falling pitch and amp contour. KICK has ten Data controls, can occupy a KIT slot and uses one voice on its own. Data I and J are Role::Data rows with data 8 and 9. TONE and ACCENT use IDs 33 and 34 on the main machine and fields 11 and 12 in a slot. The original four Screen entry points and the Model layout are unchanged. [KICK through the real host](../assets/previews/host/kick.png)
 
+## Names since 0.2.4
+
+The sections above use the names of their time. [The current names](../README.md#machines) replaced the drum codes and PHASE, VOX, MODAL, GENDY and KICK. FM TONE and PHASEBEND have new emblems, drawn by `tools/emblems.py`: one cycle in a single stroke, and a wave folding over a bent phase line. A title has 152 pixels of the heading font, so a new name must fit that. `tools/ui_preview/run --test` fails if one runs into the column beside it.
+
+The pictures linked from this page show 0.2.3 and earlier.
+
 ## Verification and cost
 
 All 30 native fixture frames matched the approved layout pixel for pixel. The Mac and Linux arm64 fixtures passed full and incremental painting, stride, scrolling, controls and allocation checks. The slot tests build each of the twelve supported voices in each of the eight slots and compare the emblem, title and sound diagram with the standalone voice. They also switch CY/CB mode in place. AddressSanitizer and UndefinedBehaviorSanitizer passed on Mac.

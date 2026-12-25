@@ -53,14 +53,15 @@ for i,name in enumerate(names):
 
 extended_names = "terrain phase vox modal pluck gendy pulsar organ".split()
 extended_atlas = Image.open('assets/explore/extended-acoustic-glyphs.png').convert('RGB')
-for name, i in {'terrain': 0, 'phase': 1, 'vox': 4, 'modal': 3, 'pulsar': 6, 'organ': 7}.items():
+for name, i in {'terrain': 0, 'vox': 4, 'modal': 3, 'pulsar': 6, 'organ': 7}.items():
     col, row = i % 4, i // 4
     w, h = extended_atlas.size
     cell = extended_atlas.crop((col*w//4, row*h//2, (col+1)*w//4, (row+1)*h//2))
     bounds = cell.convert('L').point(lambda p: 255 if p > 29 else 0).getbbox()
     fit(cell.crop(bounds), (30, 30)).save(dest/(name+'.png'))
 
-for name, master in {'fm': 'fm-phase-slip', 'pluck': 'pluck-string',
+# tools/emblems.py draws the first two.
+for name, master in {'fm': 'fm-wave', 'phase': 'phase-bend', 'pluck': 'pluck-string',
                      'gendy': 'gendy-breakpoints', 'kick': 'kick-pressure'}.items():
     with Image.open(Path('assets/explore')/(master+'.png')) as image:
         glyph = image.convert('RGB')

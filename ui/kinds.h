@@ -24,9 +24,9 @@ enum class Kind : uint8_t {
     Organ,
     Kick
 };
-inline constexpr const char *machineNames[] = {"FM TONE",  "BD",    "SD",    "CP",      "HH",    "CY/CB",
-                                               "EFM DRUM", "GND",   "KIT",   "TERRAIN", "PHASE", "VOX",
-                                               "MODAL",    "PLUCK", "GENDY", "PULSAR",  "ORGAN", "KICK"};
+inline constexpr const char *machineNames[] = {"FM TONE", "PUNCH KICK", "SNARE", "CLAP",    "HI-HAT",     "CYM/BELL",
+                                               "FM DRUM", "RAW TONE", "KIT",   "TERRAIN", "PHASEBEND", "VOWEL",
+                                               "MALLET",  "PLUCK",      "WANDER", "PULSAR", "ORGAN",      "RESO KICK"};
 inline constexpr Kind slotKinds[] = {Kind::Bd,    Kind::Sd,  Kind::Cp,     Kind::Hh,
                                      Kind::CyCb,  Kind::Efm, Kind::Gnd,    Kind::Modal,
                                      Kind::Pluck, Kind::Vox, Kind::Pulsar, Kind::Kick};

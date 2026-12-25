@@ -295,8 +295,8 @@ uint64_t hash (const std::vector<float>& l, const std::vector<float>& r)
     return h;
 }
 
-const char* const machines[] = { "FM TONE", "BD", "SD", "CP", "HH", "CY/CB", "EFM DRUM", "GND", "KIT",
-                                 "TERRAIN", "PHASE", "VOX", "MODAL", "PLUCK", "GENDY", "PULSAR", "ORGAN", "KICK" };
+const char* const machines[] = { "FM TONE", "PUNCH KICK", "SNARE", "CLAP", "HI-HAT", "CYM/BELL", "FM DRUM", "RAW TONE", "KIT",
+                                 "TERRAIN", "PHASEBEND", "VOWEL", "MALLET", "PLUCK", "WANDER", "PULSAR", "ORGAN", "RESO KICK" };
 constexpr int machineCount = 18;
 int dataOf (clap_id id)
 {
@@ -474,14 +474,14 @@ void parameters()
     CHECK (m.id ("Kit 1 Machine") == 100 && m.id ("Kit 1 Data A") == 101 && m.id ("Kit 1 Level") == 109 && m.id ("Kit 1 Pan") == 110);
     CHECK (m.id ("Kit 8 Pan") == 100 + 7 * 16 + 10);
     CHECK (m.id ("Data I") == 33 && m.id ("Data J") == 34 && m.id ("Kit 1 Data I") == 111 && m.id ("Kit 8 Data J") == 100 + 7 * 16 + 12);
-    CHECK (m.text ("Machine", 9) == "TERRAIN" && m.text ("Machine", 16) == "ORGAN" && m.text ("Machine", 17) == "KICK");
-    CHECK (m.text ("Kit 1 Machine", 11) == "KICK" && m.text ("Kit 1 Machine", 7) == "MODAL");
+    CHECK (m.text ("Machine", 9) == "TERRAIN" && m.text ("Machine", 16) == "ORGAN" && m.text ("Machine", 17) == "RESO KICK");
+    CHECK (m.text ("Kit 1 Machine", 11) == "RESO KICK" && m.text ("Kit 1 Machine", 7) == "MALLET");
     // Text: the machine's names, Data under the machine in use, a choice read back by its name.
-    CHECK (m.text ("Machine", 0) == "FM TONE" && m.text ("Machine", 6) == "EFM DRUM" && m.text ("Machine", 8) == "KIT");
+    CHECK (m.text ("Machine", 0) == "FM TONE" && m.text ("Machine", 6) == "FM DRUM" && m.text ("Machine", 8) == "KIT");
     CHECK (m.text ("Data A") == "3"); // FM TONE's ALGO 3
     CHECK (m.text ("Data B") == "1.00" && m.text ("Data C") == "2.00");
     CHECK (m.text ("Amp Decay") == "INF" && m.text ("Volume") == "+0.0dB" && m.text ("Filter Type", 2) == "BP");
-    CHECK (m.text ("Kit 4 Data A") == "CLOSED" && m.text ("Kit 5 Data A") == "OPEN" && m.text ("Kit 1 Machine") == "BD");
+    CHECK (m.text ("Kit 4 Data A") == "CLOSED" && m.text ("Kit 5 Data A") == "OPEN" && m.text ("Kit 1 Machine") == "PUNCH KICK");
     double v = 0.0;
     CHECK (m.params->text_to_value (m.plugin, m.id ("LFO Wave"), "S+H", &v) && v == 3.0);
     CHECK (m.params->text_to_value (m.plugin, m.id ("Machine"), "kit", &v) && v == 8.0);
@@ -537,7 +537,7 @@ void parameters()
             }
         }
     }
-    // Every value text at most 7 characters (the machine's names 8), for the screen's rows.
+    // Every value text at most 7 characters (the machines' names 10: "PUNCH KICK"), for the screen's rows and knob cards.
     for (int machine = 0; machine < machineCount; ++machine)
     {
         m.setup ({ { "Machine", (double) machine } });
@@ -550,7 +550,7 @@ void parameters()
                 const double value = info.min_value + x * (info.max_value - info.min_value);
                 char t[64] = {};
                 m.params->value_to_text (m.plugin, info.id, value, t, sizeof (t));
-                const size_t most = std::string (info.name).find ("Machine") != std::string::npos ? 8 : 7;
+                const size_t most = std::string (info.name).find ("Machine") != std::string::npos ? 10 : 7;
                 if (std::strlen (t) > most)
                 {
                     ++failures;
@@ -871,7 +871,7 @@ void barrage (const char* out)
         int data = 0;
         for (const auto& [id, value] : told.values) data += dataOf (id) >= 0;
         CHECK (data == 50);
-        CHECK (m.text ("Kit 1 Machine") == "KICK" && m.text ("Kit 1 Data I").back() == 'k');
+        CHECK (m.text ("Kit 1 Machine") == "RESO KICK" && m.text ("Kit 1 Data I").back() == 'k');
         for (int k : { 36, 40, 41, 42, 43 })
         {
             m.render (0.6, { { 0, At::on, k, 1.0 }, { 2400, At::off, k } }, l, r);

@@ -47,6 +47,7 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
   - `engine` owns `src/`, `tests/`, the `Makefile` and `build.sh`.
   - Their contract is `ui/machine_ui.h`.
 - **The screen glue** is built in when `ui/` exists. `make UI_DIR=…` builds against another copy.
+- **Machine names.** `kindNames` and `slotNames` (`src/params.h`), `machineNames` (`ui/kinds.h`), `labels` (`ui/machine_ui.cpp`) and `titles` (`src/sp16_draw.h`) say the same names, and `mac-clap/` has copies of the first three. `tools/emblems.py` draws the FM TONE and PHASEBEND emblems in the chrome of the generated masters.
 - **Fixed positions.** Machine numbers and KIT slot layouts are positional forever: append only.
   - Machine knobs are the fixed slots Data A-J, whose text changes per machine, because hosts don't re-read parameter names.
 - A machine change resets Data to that machine's defaults, through output param events.

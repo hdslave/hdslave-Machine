@@ -28,15 +28,15 @@ struct Source
     const char* print;
     int strip = 0, count = 1;
 };
-// Same engine and atlas order as the original small-panel artwork.
+// Same engine and atlas order as the original small-panel artwork. tools/emblems.py draws fm-wave and phase-bend.
 constexpr const char* first = "acoustic-glyphs";
 constexpr const char* extra = "extended-acoustic-glyphs";
 constexpr Source sources[] = {
-    {"fm", "fm-phase-slip", 0, "acid-print-studies", 0, 3},
+    {"fm", "fm-wave", 0, "acid-print-studies", 0, 3},
     {"bd", first, 1, "banner-bd"}, {"sd", first, 2, "banner-sd"}, {"cp", first, 3, "banner-cp"},
     {"hh", first, 4, "banners-metal", 0, 3}, {"cy-cb", first, 5, "banners-metal", 1, 3},
     {"efm", first, 6, "banners-metal", 2, 3}, {"gnd", first, 7, "banner-gnd"}, {"kit", first, 8, "banner-kit"},
-    {"terrain", extra, 0, "acid-print-studies", 2, 3}, {"phase", extra, 1, "acid-print-studies", 1, 3},
+    {"terrain", extra, 0, "acid-print-studies", 2, 3}, {"phase", "phase-bend", 0, "acid-print-studies", 1, 3},
     {"vox", extra, 4, "banner-vox"}, {"modal", extra, 3, "banners-resonance", 0, 2},
     {"pluck", "pluck-string", 0, "banner-pluck"}, {"gendy", "gendy-breakpoints", 0, "banner-gendy"},
     {"pulsar", extra, 6, "banner-pulsar"}, {"organ", extra, 7, "banner-organ"},

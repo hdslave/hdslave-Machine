@@ -16,9 +16,9 @@
 
 #ifndef MACHINE_VERSION
 #if MACHINE_SP16
-#define MACHINE_VERSION "0.2.3-sp16.2"
+#define MACHINE_VERSION "0.2.4-sp16.1"
 #else
-#define MACHINE_VERSION "0.2.3"
+#define MACHINE_VERSION "0.2.4"
 #endif
 #endif
 
@@ -26,13 +26,18 @@ namespace machine
 {
 // The machines, in the order the MACHINE parameter lists them: a saved project keeps the number, so new machines go
 // at the end.
+// A name says what the machine is for, and where two share a role, how it makes the sound. The names are only shown:
+// a project, preset or automation keeps the number. Up to 0.2.3 they were BD, SD, CP, HH, CY/CB, EFM DRUM, GND, PHASE,
+// VOX, MODAL, GENDY and KICK, which the code, the art files and the preset keys still use.
 enum Kind : uint8_t { fmTone, bd, sd, cp, hh, cycb, efm, gnd, kit, terrain, phase, vox, modal, pluck, gendy, pulsar, organ, kick, kindCount };
-inline const char* const kindNames[kindCount] = { "FM TONE", "BD", "SD", "CP", "HH", "CY/CB", "EFM DRUM", "GND", "KIT",
-                                                  "TERRAIN", "PHASE", "VOX", "MODAL", "PLUCK", "GENDY", "PULSAR", "ORGAN", "KICK" };
+inline const char* const kindNames[kindCount] = { "FM TONE", "PUNCH KICK", "SNARE", "CLAP", "HI-HAT", "CYM/BELL", "FM DRUM",
+                                                  "RAW TONE", "KIT", "TERRAIN", "PHASEBEND", "VOWEL", "MALLET", "PLUCK",
+                                                  "WANDER", "PULSAR", "ORGAN", "RESO KICK" };
 // What a KIT slot may be, in its MACH list's order: the drums, then the pitched machines that also strike.
 inline constexpr uint8_t slotKinds[] = { bd, sd, cp, hh, cycb, efm, gnd, modal, pluck, vox, pulsar, kick };
 constexpr uint8_t slotKindCount = sizeof (slotKinds) / sizeof (slotKinds[0]);
-inline const char* const slotNames[slotKindCount] = { "BD", "SD", "CP", "HH", "CY/CB", "EFM DRUM", "GND", "MODAL", "PLUCK", "VOX", "PULSAR", "KICK" };
+inline const char* const slotNames[slotKindCount] = { "PUNCH KICK", "SNARE", "CLAP", "HI-HAT", "CYM/BELL", "FM DRUM", "RAW TONE",
+                                                      "MALLET", "PLUCK", "VOWEL", "PULSAR", "RESO KICK" };
 constexpr uint8_t slotIndexOf (uint8_t kind)
 {
     for (uint8_t i = 0; i < slotKindCount; ++i)

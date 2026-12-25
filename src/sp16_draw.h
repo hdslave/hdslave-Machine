@@ -5,8 +5,9 @@ using namespace ui::draw;
 constexpr Ink night = 0xff0e0a17, tileInk = 0xff211a30, active = 0xff332642, track = 0xff584968;
 constexpr Ink ice = 0xff75eee1, lilac = 0xffd6a8ff, soft = 0xffc7bbdb, white = 0xfffffaff;
 constexpr Ink teal = 0xff223e45, accent = 0xffbcf378;
-constexpr const char* titles[] = {"FM Tone", "Bass drum", "Snare", "Clap", "Hi-hat", "Cym / Bell", "FM drum", "Ground",
-                                  "Kit", "Terrain", "Phase", "Vox", "Modal", "Pluck", "Gendy", "Pulsar", "Organ", "Kick"};
+constexpr const char* titles[] = {"FM Tone", "Punch Kick", "Snare", "Clap", "Hi-Hat", "Cym/Bell", "FM Drum",
+                                  "Raw Tone", "Kit", "Terrain", "Phasebend", "Vowel", "Mallet", "Pluck", "Wander",
+                                  "Pulsar", "Organ", "Reso Kick"};
 static_assert (std::size (titles) == kindCount);
 
 const char* dataName (int voice, unsigned index)

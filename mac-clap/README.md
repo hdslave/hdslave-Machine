@@ -7,6 +7,8 @@ Separate desktop CLAP build of **hdslave Machine** for **FL Studio** (2024+) and
 - **Multi-Screen MPC Dashboard:** displays all of hdslave Machine's native MPC screens simultaneously on one resizable Retina/HiDPI panel (with the hardware `K1`–`K3` footer panels removed) and direct mouse, trackpad, and touch control over every parameter, plot, sequencer, and pad.
 - **Standalone from the MPC Sample build:** this directory is completely separate from the MPC Sample build in the repository root (`../src`, `../build.sh`). GitHub releases remain MPC Sample-only for now while the desktop builds are being finalized.
 
+The next version also takes the machine names and emblems of the MPC build's 0.2.4.
+
 After 0.1.6, for the next version: a preset or a project loaded while notes sound makes no click (the MPC build's 0.2.3
 fix); a panel edit or a learned controller, with a value the host sets later in the same block for that parameter, no
 longer leaves the host showing the older value while Machine plays the host's; and after a state the host loads, it is

@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.3-sp16.2** · 18 engines · 37 presets · 8 kit slots
+**0.2.4-sp16.1** · 18 engines · 37 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -13,6 +13,10 @@
 Tap the **machine name** in the upper left to change engines. You can also press the selector to open the list, turn to browse and press to confirm. The **cyan check** marks the current choice. The **lime outline** follows the selector. Tap **Back** to cancel.
 
 ![All 18 engines in the machine picker](machines.png)
+
+**Punch Kick** sweeps a sine and adds a click. **Reso Kick** strikes a resonator with a pulse and lets it ring.
+
+Some engines had other names up to 0.2.3: Bass drum is now **Punch Kick**, Ground is **Raw Tone**, Phase is **Phasebend**, Vox is **Vowel**, Modal is **Mallet**, Gendy is **Wander** and Kick is **Reso Kick**. Your projects and presets still open with the same sounds.
 
 Changing engines loads that engine’s default voice controls. Your filter, amp and LFO settings stay in place. If you switch to Kit and go straight back to the same engine, Machine restores its voice settings.
 
@@ -73,11 +77,11 @@ Choose **Kit**, open **SLOT** and tap one of the eight cells on the left. Tap **
 
 ![The 12 voices available for slot 4. The numbers match the main machine list.](slots.png)
 
-![Slot 4 set to Kick with ten controls across two banks](slot-kick.png)
+![Slot 4 set to Reso Kick with ten controls across two banks](slot-kick.png)
 
 Play MIDI notes **36–43** or **60–67** for slots 1–8. The mapping repeats every eight semitones. A closed hi-hat cuts off an open one.
 
-Kit gives the host a name for each of its sixteen pads, such as **1 BD** or **4 KICK**, on notes 36–51. Pads 9–16 are slots 1–8 again. A host that reads these names can put the kit on its pads and label them. The other engines follow the note and name no pads.
+Kit gives the host a name for each of its sixteen pads, such as **1 KICK** or **4 R-KICK** for Reso Kick, on notes 36–51. Pads 9–16 are slots 1–8 again. A host that reads these names can put the kit on its pads and label them. The other engines follow the note and name no pads.
 
 On **MIX**, drag a vertical fader for level or the horizontal slider below it for pan. Lime shows the selected slot and an underline marks the active control. Knobs 1–3 adjust that slot’s level, pan and voice. Knobs 4–6 adjust cutoff, amp drive and master volume. Tap **SLOT** to edit the selected voice.
 
@@ -99,7 +103,7 @@ The three-note examples use MIDI notes 48, 52 and 55. The eight-note example add
 
 ## Perform and save
 
-Melodic engines play up to eight notes. The seven drum engines play one hit at a time. Kick follows note pitch. Leave headroom when stacking notes because Machine has no output limiter.
+Melodic engines play up to eight notes. The seven drum engines play one hit at a time. Reso Kick follows note pitch. Leave headroom when stacking notes because Machine has no output limiter.
 
 Press **Stop** to release sustained notes, including those held by the pedal. Press it again to cut the tails.
 
