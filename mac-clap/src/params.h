@@ -47,7 +47,7 @@ inline bool tonal (uint8_t k) { return k == fmTone || k == terrain || k == phase
 inline bool struck (uint8_t k) { return k == modal || k == pluck; }
 inline bool drum (uint8_t k) { return (k >= bd && k <= gnd) || k == kick; } // KICK: one at a time, but on the note
 constexpr int kickBaseKey = 36; // KICK on its own: PITCH at C2 (a drum track's first pad), the note moving it from there
-constexpr uint32_t dataCount = 10; // Data A-J: I and J only for machines with more than eight (FM TONE and KICK)
+constexpr uint32_t dataCount = 11; // Data A-K: past H only for ENGINE and machines with more than eight
 constexpr int slotBaseKey = 48; // a pitched machine in a KIT slot plays C3, moved by its TUNE
 constexpr uint32_t kitSlots = 8;
 constexpr int kitFirstKey = 36; // KIT: notes 36-43 play slots 1-8 (a Melodee drum track's first eight pads)
@@ -81,8 +81,9 @@ constexpr uint8_t ratioCount = sizeof (ratioTable) / sizeof (ratioTable[0]);
 inline const char* const hhModes[] = { "CLOSED", "OPEN" };
 inline const char* const cycbModes[] = { "CY", "CB" };
 inline const char* const gndSources[] = { "SINE", "NOISE", "IMPULSE" };
-inline const char* const fmEngines[] = { "V1", "V2" };
+inline const char* const engines[] = { "V1", "V2" };
 inline const char* const drumEngines[] = { "V1", "MD", "AR" };
+inline const char* const percussions[] = { "OFF", "2 FAST", "2 SLOW", "3 FAST", "3 SLOW" };
 inline const char* const surfaces[] = { "RIPPLE", "SADDLE", "LATTICE", "DUNE", "KNOT", "CRATER" };
 inline const char* const masks[] = { "ALL", "1/2", "2/3", "3/4", "5/8", "RND 50", "RND 25", "EUCLID" };
 constexpr float countDef (int value, int lo, int hi) { return (float) (value - lo) / (float) (hi - lo); }
@@ -123,7 +124,7 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "FDBK", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
       { "MIX", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
       { "RATIO B2", Unit::ratio, 0, 0, Curve::linear, ratioDef (2.0f), ratioCount, nullptr },
-      { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, fmEngines } },
+      { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // BD: a swept sine, a click, drive, FM and noise
       { "TUNE", Unit::hz, 28, 140, Curve::exp, 0.4f, 0, nullptr },
       { "DECAY", Unit::seconds, 0, 0, Curve::linear, 0.65f, 0, nullptr },
@@ -185,7 +186,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "PITCH", Unit::hz, 20, 5000, Curve::exp, 0.3f, 0, nullptr },
       { "DECAY", Unit::seconds, 0, 0, Curve::linear, 0.6f, 0, nullptr },
       { "SWEEP", Unit::octaves, 0, 5, Curve::linear, 0.0f, 0, nullptr },
-      none, none, none, none },
+      none, none, none, none, none,
+      { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { none, none, none, none, none, none, none, none }, // KIT: its slots' Data are their own
     { // TERRAIN: a point orbits a surface; the height under it is the sound
       { "SURFACE", Unit::choice, 0, 5, Curve::linear, 0.4f, 6, surfaces },
@@ -195,7 +197,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "HEIGHT", Unit::unit, 0, 1, Curve::linear, 0.4f, 0, nullptr },
       { "WARP", Unit::ratioX, 0.5f, 6.0f, Curve::exp, 0.442f, 0, nullptr },
       { "SPIN", Unit::rateHz, 0, 8, Curve::linear, 0.15f, 0, nullptr },
-      { "DRIFT", Unit::unit, 0, 1, Curve::linear, 0.2f, 0, nullptr } },
+      { "DRIFT", Unit::unit, 0, 1, Curve::linear, 0.2f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // PHASE: a cosine read through a phase bent at the point (D, V)
       { "D", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "V", Unit::number, 0, 6, Curve::linear, 0.25f, 0, nullptr },
@@ -204,7 +207,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "TWIN", Unit::unit, 0, 1, Curve::linear, 0.25f, 0, nullptr },
       { "SUB", Unit::unit, 0, 1, Curve::linear, 0.3f, 0, nullptr },
       { "FOLD", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
-      { "GRIT", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
+      { "GRIT", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // VOX: VOSIM, bursts of decaying sin^2 pulses each period, two formants for a vowel
       { "TUNE", Unit::semis, -24, 24, Curve::linear, 0.5f, 49, nullptr },
       { "VOWEL", Unit::vowel, 0, 1, Curve::linear, 0.0f, 0, nullptr },
@@ -213,7 +217,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "P DECAY", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "F ENV", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "F DEC", Unit::seconds, 0, 0, Curve::linear, 0.5f, 0, nullptr },
-      { "LENGTH", Unit::decayInf, 0, 0, Curve::linear, 1.0f, 0, nullptr } },
+      { "LENGTH", Unit::decayInf, 0, 0, Curve::linear, 1.0f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // MODAL: a struck object, twelve resonating modes
       { "TUNE", Unit::semis, -24, 24, Curve::linear, 0.5f, 49, nullptr },
       { "MATERIAL", Unit::material, 0, 1, Curve::linear, 0.33f, 0, nullptr },
@@ -222,7 +227,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "POSITION", Unit::unit, 0, 1, Curve::linear, 0.3f, 0, nullptr },
       { "MALLET", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.1f, 0, nullptr },
-      { "SCATTER", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
+      { "SCATTER", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // PLUCK: a plucked string, a delay line round a damping filter
       { "TUNE", Unit::semis, -24, 24, Curve::linear, 0.5f, 49, nullptr },
       { "DECAY", Unit::seconds, 0, 0, Curve::linear, 0.81f, 0, nullptr },
@@ -231,7 +237,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "POSITION", Unit::unit, 0, 1, Curve::linear, 0.2f, 0, nullptr },
       { "STIFF", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
       { "BODY", Unit::unit, 0, 1, Curve::linear, 0.3f, 0, nullptr },
-      { "TENSION", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr } },
+      { "TENSION", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // GENDY: a waveform of breakpoints that wander, its pitch held
       { "POINTS", Unit::count, 3, 16, Curve::linear, countDef (8, 3, 16), 14, nullptr },
       { "AMP WALK", Unit::unit, 0, 1, Curve::linear, 0.15f, 0, nullptr },
@@ -240,7 +247,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "LOCK", Unit::unit, 0, 1, Curve::linear, 1.0f, 0, nullptr },
       { "SMOOTH", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "BOUNDS", Unit::unit, 0, 1, Curve::linear, 0.8f, 0, nullptr },
-      { "RATE", Unit::unit, 0, 1, Curve::linear, 0.6f, 0, nullptr } },
+      { "RATE", Unit::unit, 0, 1, Curve::linear, 0.6f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // PULSAR: pulsarets at a rate between rhythm and tone, some masked out
       { "TUNE", Unit::semis, -24, 24, Curve::linear, 0.5f, 49, nullptr },
       { "FORMANT", Unit::ratioX, 1.0f, 16.0f, Curve::exp, 0.396f, 0, nullptr },
@@ -249,7 +257,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "ENVELOPE", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "MASK", Unit::choice, 0, 7, Curve::linear, 0.0f, 8, masks },
       { "JITTER", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
-      { "LENGTH", Unit::decayInf, 0, 0, Curve::linear, 1.0f, 0, nullptr } },
+      { "LENGTH", Unit::decayInf, 0, 0, Curve::linear, 1.0f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // ORGAN: eight drawbars, 0-8 each
       { "16'", Unit::count, 0, 8, Curve::linear, 1.0f, 9, nullptr },
       { "5 1/3'", Unit::count, 0, 8, Curve::linear, 1.0f, 9, nullptr },
@@ -258,7 +267,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "2 2/3'", Unit::count, 0, 8, Curve::linear, 0.0f, 9, nullptr },
       { "2'", Unit::count, 0, 8, Curve::linear, 0.0f, 9, nullptr },
       { "1 3/5'", Unit::count, 0, 8, Curve::linear, 0.0f, 9, nullptr },
-      { "1 1/3'", Unit::count, 0, 8, Curve::linear, 0.0f, 9, nullptr } },
+      { "1 1/3'", Unit::count, 0, 8, Curve::linear, 0.0f, 9, nullptr },
+      { "PERC", Unit::choice, 0, 0, Curve::linear, 0.0f, 5, percussions }, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
     { // KICK: a resonator struck by a pulse, its pitch bent down, through an amp with drive and tone (all ten
       // controls of the compact analog kick it is styled on)
       { "PITCH", Unit::hz, 30, 250, Curve::exp, 0.35f, 0, nullptr },
@@ -270,8 +280,11 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "PULSE", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "DRIVE", Unit::unit, 0, 1, Curve::linear, 0.25f, 0, nullptr },
       { "TONE", Unit::hz, 150, 18000, Curve::exp, 0.75f, 0, nullptr },
-      { "ACCENT", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr } },
+      { "ACCENT", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
+      { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, engines } },
 };
+// Which Data its ENGINE is: J, or K where ten were taken.
+constexpr uint32_t engineOf (uint8_t machineKind) { return machineKind == kick ? 10 : 9; }
 inline const DataSpec& dataSpec (uint8_t machineKind, uint32_t k) { return dataSpecs[machineKind < kindCount ? machineKind : 0][k < dataCount ? k : 0]; }
 
 // --- Times and curves ------------------------------------------------------------------------------------------
@@ -316,28 +329,28 @@ enum : uint32_t
     filterFreq, filterReso, filterType, filterEnv, filterAttack, filterDecay,    // 17-22
     ampAttack, ampHold, ampDecay, ampRelease, ampDrive, volume,                  // 23-28
     lfoSpeed, lfoDepth, lfoWave, lfoDest,                                        // 29-32
-    dataI, dataJ,                                                                // 33-34 (FM TONE's and KICK's ninth and tenth)
+    dataI, dataJ, dataK,                                                         // 33-35 (what came after the first eight)
     sharedEnd,
-    // KIT: slot s (0-7) at kitBase + s * kitStride: its machine, Data A-H, level, pan, then Data I and J.
+    // KIT: slot s (0-7) at kitBase + s * kitStride: its machine, Data A-H, level, pan, then Data I, J and K.
     kitBase = 100, kitStride = 16,
-    kitMachine = 0, kitData = 1, kitLevel = 9, kitPan = 10, kitDataI = 11, kitDataJ = 12, kitFields = 13,
+    kitMachine = 0, kitData = 1, kitLevel = 9, kitPan = 10, kitDataI = 11, kitDataJ = 12, kitDataK = 13, kitFields = 14,
     end = kitBase + kitSlots * kitStride,
 };
 }
 constexpr uint32_t kitId (uint32_t slot, uint32_t field) { return ParamId::kitBase + slot * ParamId::kitStride + field; }
-// Data k (0-9, A-J) as a parameter: the main machine's, or a KIT slot's.
+// Data k (0-10, A-K) as a parameter: the main machine's, or a KIT slot's.
 constexpr uint32_t dataId (uint32_t k) { return k < 8 ? ParamId::dataA + k : ParamId::dataI + (k - 8); }
 constexpr uint32_t kitDataId (uint32_t slot, uint32_t k) { return kitId (slot, k < 8 ? ParamId::kitData + k : ParamId::kitDataI + (k - 8)); }
-// Which Data (0-9) a parameter is, or -1.
+// Which Data (0-10) a parameter is, or -1.
 constexpr int dataOf (uint32_t id)
 {
     if (id >= ParamId::dataA && id <= ParamId::dataH) return (int) (id - ParamId::dataA);
-    if (id == ParamId::dataI || id == ParamId::dataJ) return 8 + (int) (id - ParamId::dataI);
+    if (id >= ParamId::dataI && id <= ParamId::dataK) return 8 + (int) (id - ParamId::dataI);
     if (id >= ParamId::kitBase && id < ParamId::kitBase + 8 * ParamId::kitStride)
     {
         const uint32_t f = (id - ParamId::kitBase) % ParamId::kitStride;
         if (f >= ParamId::kitData && f < ParamId::kitData + 8) return (int) (f - ParamId::kitData);
-        if (f == ParamId::kitDataI || f == ParamId::kitDataJ) return 8 + (int) (f - ParamId::kitDataI);
+        if (f >= ParamId::kitDataI && f <= ParamId::kitDataK) return 8 + (int) (f - ParamId::kitDataI);
     }
     return -1;
 }
@@ -427,6 +440,7 @@ struct ParamTable
         add (lfoDest, "LFO Dest", "DEST", "LFO", 0, 10, 0, ParamKind::choice, Text::choice, lfoDests);
         add (dataI, "Data I", nullptr, "Machine", 0, 1, dataSpec (fmTone, 8).def, ParamKind::continuous, Text::data);
         add (dataJ, "Data J", nullptr, "Machine", 0, 1, dataSpec (fmTone, 9).def, ParamKind::continuous, Text::data);
+        add (dataK, "Data K", nullptr, "Machine", 0, 1, dataSpec (fmTone, 10).def, ParamKind::continuous, Text::data);
         for (uint32_t s = 0; s < kitSlots; ++s)
         {
             std::snprintf (kitModules[s], sizeof (kitModules[s]), "Kit %u", s + 1);
@@ -443,6 +457,7 @@ struct ParamTable
             add (kitId (s, kitPan), name (kitPan, "Pan"), "PAN", kitModules[s], -1, 1, 0.0f, ParamKind::continuous, Text::signedUnit);
             add (kitId (s, kitDataI), name (kitDataI, "Data I"), nullptr, kitModules[s], 0, 1, kitDataDefault (s, 8), ParamKind::continuous, Text::kitData);
             add (kitId (s, kitDataJ), name (kitDataJ, "Data J"), nullptr, kitModules[s], 0, 1, kitDataDefault (s, 9), ParamKind::continuous, Text::kitData);
+            add (kitId (s, kitDataK), name (kitDataK, "Data K"), nullptr, kitModules[s], 0, 1, kitDataDefault (s, 10), ParamKind::continuous, Text::kitData);
         }
     }
 };

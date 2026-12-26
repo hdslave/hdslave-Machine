@@ -29,7 +29,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). For the SP-16 version see [the build and touchscreen guide](#sp-16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.6). Switch between 18 distinct synthesis and percussion engines on the fly:
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.7). Switch between 18 distinct synthesis and percussion engines on the fly:
 
 - **FM TONE:** an 8-voice, four-operator FM synthesizer with 8 algorithms and dedicated modulator envelopes.
 - **Seven drum machines:** PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL, FM DRUM, and RAW TONE.
@@ -41,11 +41,11 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.6-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.7-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
-This version shares the MPC synthesis engine, 139 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 31 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+This version shares the MPC synthesis engine, 148 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 33 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
 
 On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
 
@@ -60,7 +60,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.6-sp16.1-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.7-sp16.1-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The contents of the ZIP, `Machine.clap` and the `Machine` folder with the guide and licences, are dragged into the stick's `Plugins` folder. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -79,7 +79,7 @@ Across [65 Cortex-A9 QEMU workloads](docs/sp16-performance.md), this pass used 1
 
 The shared engine accepts host sample rates from 8 through 768 kHz. Activation rejects rates outside that range before allocating the PLUCK strings. The SP-16 runs at 44.1 kHz.
 
-The ARM audio reference in `tests/fingerprint-sp16.txt` uses the 101 existing scenarios with the engine at `1e5cfb1`, the ARMv7 flush-to-zero guard and no screen (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`). The 102nd scenario checks Kit Low Wire Alt, including an open hat cut short by a closed hat. The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
+The ARM audio reference in `tests/fingerprint-sp16.txt` holds the same 186 scenarios as the MPC's, from the ARM build with its flush-to-zero guard and no screen. It began as 101 scenarios with the engine at `1e5cfb1` (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`); what each version moved since, and why, is in its commit. The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
 
 ## Donate
 
@@ -91,7 +91,7 @@ You may use these plug-ins to make, perform, record and sell music, including pa
 
 ## Machines
 
-MACHINE picks one. Data A–H (and for FM TONE and RESO KICK also I and J) then mean what that machine says. A new machine sets its
+MACHINE picks one. Data A–K then mean what that machine says. A new machine sets its
 Data to its own defaults (a good sound of it), and the host is told. A saved project or a preset keeps the Data it had.
 
 Going to KIT and back to the machine you left keeps its Data. A saved project remembers that machine; after a preset,
@@ -118,8 +118,10 @@ whatever the machine: CLAP lets a plug-in change its defaults only while it is o
 | ORGAN | 16' | 5 1/3' | 8' | 4' | 2 2/3' | 2' | 1 3/5' | 1 1/3' |
 | RESO KICK | PITCH | BEND | TIME | DECAY | ATTACK | COLOUR | PULSE | DRIVE |
 
-FM TONE's Data I is RATIO B2 and FM DRUM's is FDBK. Data J is ENGINE: V1 / V2 on FM TONE, V1 / MD / AR on
-PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL and FM DRUM. RESO KICK's I and J are TONE and ACCENT.
+FM TONE's Data I is RATIO B2, FM DRUM's is FDBK and ORGAN's is PERC (OFF / 2 FAST / 2 SLOW / 3 FAST / 3 SLOW).
+RESO KICK's I and J are TONE and ACCENT. **ENGINE** is Data J, or Data K on RESO KICK: V1 / MD / AR on PUNCH KICK, SNARE,
+CLAP, HI-HAT, CYM/BELL and FM DRUM, and V1 / V2 on the others. A new drum starts on V1, everything else on V2.
+A project saved before a machine had the switch opens on V1 and sounds the same to the last bit.
 
 **Names.** 0.2.4 names each machine by its part, and by how it makes the sound where two share one. Numbers, presets and
 saved projects are unchanged.
@@ -208,7 +210,7 @@ saved projects are unchanged.
   - **AR** is circuits, after the Analog Rytm: decays that hold, then end, soft overdrive, metal through a sharp ring, and no
     two hits quite alike.
 
-  The knobs keep their names on all three. RAW TONE (plain sources) and RESO KICK have no ENGINE.
+  The knobs keep their names on all three. RAW TONE and RESO KICK have a V1 and a V2 instead: see [V2](#v2).
 
   | | MD | AR |
   |---|---|---|
@@ -276,8 +278,8 @@ saved projects are unchanged.
 - **PULSAR:** a pulsaret is one cycle at FORMANT times the note. SHAPE takes it from sine to saw to square to noise,
   and ENVELOPE from flat to falling to a bell. It's fired at the note, or up to eight octaves below it (DENSITY: from
   tone to a rhythm). MASK leaves some out; JITTER moves them.
-- **ORGAN:** eight drawbars, 0–8 each, 3 dB a step. They come from one phase, so they stay locked, plus a key click.
-  The LFO on PITCH is its vibrato.
+- **ORGAN:** eight drawbars, 0–8 each, 3 dB a step, plus a key click. PERC (V2 only) strikes the 2nd or 3rd harmonic and
+  lets it die away; keys added while others are held don't strike it again. The LFO on PITCH is its vibrato.
 - **RESO KICK:** a resonator struck by a pulse (COLOUR from a clean click to a noisy burst, PULSE its level). Its PITCH is
   bent down from BEND octaves over TIME. Then come the amp (ATTACK, DECAY), DRIVE and TONE. ACCENT sets how far the
   velocity reaches and how hard it pushes the drive.
@@ -286,12 +288,61 @@ saved projects are unchanged.
   - RESO KICK plays one hit at a time, PITCH at C2 and the note moving it from there.
 - **VOWEL and PULSAR** have a LENGTH of their own. Its top is INF, held until note-off.
 
+<a id="v2"></a>
+**V2 of RAW TONE, the second barrage and RESO KICK** (since 0.2.7)
+
+The descriptions above hold for both engines, and the knobs keep their names and ranges. V2 starts each period where it falls
+between two samples, runs what bends, folds or breaks off at twice the host's rate, and moves every knob in a line instead of
+steps. Then, machine by machine:
+
+| | V2 |
+|---|---|
+| RAW TONE | SWEEP moves the noise and the impulse too. The noise goes through two poles with a little ring at PITCH, and the impulse is one smooth beat of a wave at PITCH. A hit holds for the first tenth of its DECAY |
+| TERRAIN | WARP gives way on notes too high for it. DRIFT wanders smoothly and brings in a second point, a few cents off the first |
+| PHASEBEND | On a high note the bend moves off its corner before it would fold back. GRIT holds for any length, not whole samples |
+| VOWEL | A third and a fourth formant, each with its own loudness in each vowel, and breath that comes with each period. A burst that outlasts its period dies away under the next one instead of being cut off. The pitch is never quite still |
+| MALLET | Twenty-four modes: each of MATERIAL's twelve is a pair a little apart, so a note moves as it dies. The bar is cut like a marimba's. The higher a mode, the sooner it goes, on wood and skin more than on a bell. A soft mallet touches for longer |
+| PLUCK | Two strings a cent apart, one of which dies sooner, so a note falls fast and then sings on. High notes keep their top. BODY is four of a guitar's resonances |
+| WANDER | A point takes its step as the line sets off for it, so the wave never jumps |
+| PULSAR | Pulsarets have edges rounded over two samples, and one that JITTER brings early no longer cuts the last one off |
+| ORGAN | Ninety-one tonewheels geared to the scale. Two keys that want the same wheel get the same wheel, and past the last one a drawbar folds back an octave. A key closes its contacts one after another, which is the click. The twelve lowest wheels are cut square, so the bottom notes have an edge, and a key with many drawbars out leans on a soft limiter. PERC |
+| RESO KICK | The resonator leans on its own limiter while it is loud, so the note rounds off as it dies. DRIVE takes one side before the other. TONE falls twice as steeply. ACCENT also strikes harder, not only louder |
+
+- **Velocity** changes the tone on V2, not only the level: TERRAIN warps less, PHASEBEND bends and folds less, VOWEL loses its
+  upper formants and gains breath, MALLET is struck softer, and never twice in quite the same place, PLUCK is picked softer,
+  and WANDER and PULSAR are mellower. At full velocity all of them are as the knobs say. On ORGAN, whose keys are switches,
+  and on RAW TONE it is the level alone.
+- **DRIVE** (AMP) runs at twice the host's rate on V2, and on the drums' MD and AR. With it all the way up, PHASEBEND's saw
+  has its false tones at −30 dB on an A5, where V1 has them at −16. Turned on or off under a note, it fades across.
+- **False tones** are what a tone leaves between its harmonics. On a held A5 (880 Hz) at 48 kHz, against the tone itself:
+
+  | | V1 | V2 |
+  |---|---:|---:|
+  | TERRAIN, DUNE at full WARP | −33 dB | −87 dB |
+  | PHASEBEND's saw | −15 dB | −63 dB |
+  | PULSAR's plain train | −18 dB | −47 dB |
+
+- **Level.** At their defaults V2 is within 1.5 dB of V1 on TERRAIN, PHASEBEND, WANDER, PULSAR, ORGAN and RESO KICK,
+  but for the lowest two octaves, where TERRAIN and ORGAN are up to 3 dB louder. RAW TONE and high VOWEL notes are about 3 dB
+  louder. MALLET goes from 3 dB softer to 5 dB louder with the note, because V1 is uneven from key to key. V1's PLUCK fades
+  away toward the top keys and V2's does not: it is 4 dB louder at C4 and 14 dB at C7.
+- **Presets.** Those of RAW TONE and TERRAIN to RESO KICK, Kit Explorer, and RAW TONE on Kit's last pad play V2 now. Set ENGINE to V1 to hear one as it was.
+- **Older projects** open on V1 and sound as they did. If one changes MACHINE as it plays, by automation, the machine it
+  changes to starts on its default engine, as a new one does: V2 for these ten.
+- **Where V2 comes from:** the tonewheels' gears are [Electric Druid's table](https://electricdruid.net/?p=316) of a Hammond's,
+  and PERC follows [Sound On Sound](https://www.soundonsound.com/techniques/synthesizing-hammond-organ-effects). The body is
+  measured from [a guitar](https://www.acs.psu.edu/drussell/guitars/hummingbird.html), and the string is an
+  [extended Karplus-Strong](https://ccrma.stanford.edu/~jos/pasp/Extended_Karplus_Strong_Algorithm.html) one.
+- **What is inferred:** VOWEL's upper formants, their loudness and how both follow velocity, the spread of MALLET's pairs and how fast each mode dies,
+  PLUCK's second string, and RESO KICK's limiter and lean. They were set by measurement and choice. None was compared with a
+  recording of an instrument.
+
 **KIT**
 - Pads 1–8 (notes 36–43) play slots 1–8, and pads 9–16 (44–51) play them again. Every bank plays the same eight
   (see [Pads and banks](#pads-and-banks)).
 - A slot may also be MALLET, PLUCK, VOWEL, PULSAR or RESO KICK, played at C3 moved by its TUNE.
 - MALLET and PLUCK slots ring out as one-shots when you lift the pad.
-- Each slot has its own machine (PUNCH KICK to RAW TONE), Data A–J, LEVEL and PAN.
+- Each slot has its own machine, Data A–K (ENGINE included), LEVEL and PAN.
 - A slot's new hit chokes only itself. A closed HI-HAT also chokes the open ones. On one frame the louder hit on a
   slot plays, and a closed hat beats an open one struck with it, whichever came first. On a VOWEL or PULSAR slot an
   off between two hits on one frame lets the second play held, as on the pitched machines.
@@ -433,6 +484,13 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 - the drums' three engines: new drums, older projects and older kits on V1, unchanged; on MD and AR, hits that end wherever they
   start, ENGINE turned under a hit, MD's kick the same every time and AR's not, its click ahead of the drum, the hats'
   weight and shape, no offset behind the kick's DRIVE, and the same output at any block size at three rates;
+- the other ten machines' V2: older projects and kits on V1, unchanged, whatever a host had left in the Data they did not
+  use; notes that end wherever they start; the same output at any block size at three rates; the top of the keyboard from
+  8 to 768 kHz; the false tones in the table above; no step when PULSAR's pitch or FORMANT or RESO KICK's TONE moves;
+  PLUCK never hearing an earlier note's string; ORGAN's shared wheels in step, after a bend too, the edge on its low notes,
+  and PERC on the first key only; a soft note mellower than a hard one;
+- the filter, DRIVE and amp of every second engine (V2, MD and AR) with all of it moving: the same output at any block
+  size, no step when DRIVE comes on or goes off, and what DRIVE folds back on a bright note;
 - the second barrage on the note (by zero crossings or by period), ending once let go, and RESO KICK's octaves and
   ACCENT;
 - PULSAR's rhythm;
@@ -467,30 +525,32 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 It also writes demo renders to `build/demo/`.
 
-**`tests/fingerprint.cpp`** hashes every output sample of 142 fixed scenarios against `tests/fingerprint.txt`. Work
+**`tests/fingerprint.cpp`** hashes every output sample of 186 fixed scenarios against `tests/fingerprint.txt`. Work
 meant to keep the sound must leave them as they are; `make fingerprint-update` records a meant change.
 
-**MPC build cost** from `tools/bench.sh` using Callgrind over four seconds per patch at 48 kHz. The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.
+**MPC build cost**: instructions per 128 frames at 48 kHz, from `tools/bench.sh` using Callgrind over four seconds per patch (it runs the engine a new sound starts on; `build/bench NAME 4 0` is V1, `1` is V2). The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.
 
-| Patch | Instructions per 128 frames | Estimated core share |
-|---|---:|---:|
-| Eight held FM voices with filter, LFO and drive | 193,988 | 4.04% |
-| FM Keys triad struck once per second | 82,087 | 1.71% |
-| Busy KIT groove | 39,659 | 0.83% |
-| Silence | 3,087 | 0.06% |
-| RESO KICK every sixteenth note | 23,577 | 0.49% |
-| WANDER with eight voices | 100,576 | 2.10% |
-| PULSAR with eight voices | 111,364 | 2.32% |
-| TERRAIN with eight voices | 124,203 | 2.59% |
-| ORGAN with eight voices | 122,682 | 2.56% |
-| VOWEL with eight voices | 133,351 | 2.78% |
-| PLUCK with eight voices | 139,290 | 2.90% |
-| PHASEBEND with eight voices | 143,267 | 2.98% |
-| MALLET with eight voices | 156,502 | 3.26% |
+| Patch | V1 | V2 | Change | Estimated core share, V1 → V2 |
+|---|---:|---:|---:|---:|
+| Eight held FM voices with filter, LFO and drive | 193,988 | 199,148 | +3% | 4.04% → 4.15% |
+| FM Keys triad struck once per second | 82,087 | 71,298 | −13% | 1.71% → 1.49% |
+| RAW TONE, eight notes struck once per second | 4,152 | 3,759 | −9% | 0.09% → 0.08% |
+| RESO KICK every sixteenth note | 23,784 | 19,362 | −19% | 0.50% → 0.40% |
+| WANDER with eight voices | 101,880 | 70,899 | −30% | 2.12% → 1.48% |
+| PULSAR with eight voices | 112,571 | 74,630 | −34% | 2.35% → 1.55% |
+| TERRAIN with eight voices | 125,508 | 128,681 | +3% | 2.61% → 2.68% |
+| ORGAN with eight voices | 124,145 | 70,117 | −44% | 2.59% → 1.46% |
+| VOWEL with eight voices | 135,615 | 110,763 | −18% | 2.83% → 2.31% |
+| PLUCK with eight voices | 140,606 | 103,108 | −27% | 2.93% → 2.15% |
+| PHASEBEND with eight voices | 144,635 | 109,105 | −25% | 3.01% → 2.27% |
+| MALLET with eight voices | 156,532 | 101,134 | −35% | 3.26% → 2.11% |
 
-The two FM TONE rows are V1's, from before 0.2.5. V2 has not been through Callgrind yet. Counted on an Apple ARM64 core
-against V1, the same FM Keys triad takes 1% more instructions and no more cycles. Eight held voices with FDBK on take
-7% more instructions; FDBK is what V2 spends most on, since each pair of samples waits for the one before.
+KIT playing a busy groove takes 40,214 instructions a block with every slot on V1, 34,103 on MD and 28,101 on AR
+(0.84%, 0.71% and 0.59% of a core; RAW TONE, which has neither, is on V2 there). Silence takes 3,101.
+
+The V1 figures of the two FM rows are from before 0.2.5; FM TONE's V2 spends most on FDBK, since each pair of samples waits for
+the one before. TERRAIN's V2 is the only other one dearer than its V1, by 3%: it follows two points at twice the rate, one if DRIFT
+is 0. On the SP-16 every machine's V2 is the cheaper: [its figures](docs/sp16-performance.md#the-other-machines-v2-027).
 
 The page costs the audio thread nothing but a 128-sample copy a block. On the screen thread, a full repaint is about
 390,000 instructions (TERRAIN's surface about 480,000), so 0.2–0.3 ms on the MPC. The plug-in asks for at most 30

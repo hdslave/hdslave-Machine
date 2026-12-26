@@ -400,12 +400,23 @@ inline void looped (float* out, const uint32_t* p, const float* wave, const floa
 #endif
 }
 
-// The 23-tap halfband filter that takes the doubled rate down: flat to 18 kHz of 48, 54 dB down from 30.
+// The 23-tap halfband filter that takes the doubled rate down: flat to 18 kHz of 48, 54 dB down from 30. Four samples of
+// it: `e` and `o` are the even and the odd ones, 0 the newest four.
+inline simd::F halved (simd::F e2, simd::F e1, simd::F o3, simd::F o2, simd::F o1, simd::F o0)
+{
+    using namespace simd;
+    constexpr float taps[6] = { 0.31396919f, -0.093640393f, 0.044624977f, -0.022048646f, 0.009917095f, -0.0037966834f };
+    F sum = fused (mul (add (onward<2> (o2, o1), onward<3> (o2, o1)), all (taps[0])), onward<3> (e2, e1), all (0.5f));
+    sum = mulAdd (sum, add (onward<1> (o2, o1), o1), all (taps[1]));
+    sum = mulAdd (sum, add (o2, onward<1> (o1, o0)), all (taps[2]));
+    sum = mulAdd (sum, add (onward<3> (o3, o2), onward<2> (o1, o0)), all (taps[3]));
+    sum = mulAdd (sum, add (onward<2> (o3, o2), onward<3> (o1, o0)), all (taps[4]));
+    return mulAdd (sum, add (onward<1> (o3, o2), o0), all (taps[5]));
+}
 template <class Past>
 inline void halve (Past& s, const float* in, float* out, uint32_t n)
 {
     using namespace simd;
-    constexpr float taps[6] = { 0.31396919f, -0.093640393f, 0.044624977f, -0.022048646f, 0.009917095f, -0.0037966834f };
     F e2 = load (s.even), e1 = load (s.even + 4), o3 = load (s.odd), o2 = load (s.odd + 4), o1 = load (s.odd + 8);
     if (n % 4 != 0)
     {
@@ -419,13 +430,7 @@ inline void halve (Past& s, const float* in, float* out, uint32_t n)
     {
         F e0, o0;
         split (in + 2 * i, e0, o0);
-        F sum = fused (mul (add (onward<2> (o2, o1), onward<3> (o2, o1)), all (taps[0])), onward<3> (e2, e1), all (0.5f));
-        sum = mulAdd (sum, add (onward<1> (o2, o1), o1), all (taps[1]));
-        sum = mulAdd (sum, add (o2, onward<1> (o1, o0)), all (taps[2]));
-        sum = mulAdd (sum, add (onward<3> (o3, o2), onward<2> (o1, o0)), all (taps[3]));
-        sum = mulAdd (sum, add (onward<2> (o3, o2), onward<3> (o1, o0)), all (taps[4]));
-        sum = mulAdd (sum, add (onward<1> (o3, o2), o0), all (taps[5]));
-        store (out + i, sum);
+        store (out + i, halved (e2, e1, o3, o2, o1, o0));
         e2 = e1, e1 = e0, o3 = o2, o2 = o1, o1 = o0;
     }
     if (n % 4 != 0) return;

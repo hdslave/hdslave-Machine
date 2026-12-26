@@ -21,17 +21,17 @@ const char* dataName (int voice, unsigned index)
         {"Mode", "Tone", "Decay", "Filter", "Metal", "Noise", nullptr, nullptr, nullptr, "Engine"},
         {"Mode", "Tone", "Decay", "Ring", "Filter", nullptr, nullptr, nullptr, nullptr, "Engine"},
         {"Pitch", "Ratio", "Index", "Pitch decay", "Index decay", "Amp decay", "Sweep", "Noise", "Feedback", "Engine"},
-        {"Source", "Pitch", "Decay", "Sweep"},
+        {"Source", "Pitch", "Decay", "Sweep", nullptr, nullptr, nullptr, nullptr, nullptr, "Engine"},
         {},
-        {"Surface", "X position", "Y position", "Width", "Height", "Warp", "Spin", "Drift"},
-        {"Bend D", "Bend V", "V envelope", "Env decay", "Twin", "Sub", "Fold", "Grit"},
-        {"Tune", "Vowel", "Shift", "Pulses", "Pulse decay", "Formant env", "Env decay", "Length"},
-        {"Tune", "Material", "Brightness", "Damping", "Position", "Mallet", "Noise", "Scatter"},
-        {"Tune", "Decay", "Brightness", "Pick", "Position", "Stiffness", "Body", "Tension"},
-        {"Points", "Amp walk", "Time walk", "Wild", "Pitch lock", "Smooth", "Bounds", "Rate"},
-        {"Tune", "Formant", "Density", "Shape", "Envelope", "Mask", "Jitter", "Length"},
-        {"16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'"},
-        {"Pitch", "Bend", "Bend time", "Decay", "Attack", "Colour", "Pulse", "Drive", "Tone", "Accent"}
+        {"Surface", "X position", "Y position", "Width", "Height", "Warp", "Spin", "Drift", nullptr, "Engine"},
+        {"Bend D", "Bend V", "V envelope", "Env decay", "Twin", "Sub", "Fold", "Grit", nullptr, "Engine"},
+        {"Tune", "Vowel", "Shift", "Pulses", "Pulse decay", "Formant env", "Env decay", "Length", nullptr, "Engine"},
+        {"Tune", "Material", "Brightness", "Damping", "Position", "Mallet", "Noise", "Scatter", nullptr, "Engine"},
+        {"Tune", "Decay", "Brightness", "Pick", "Position", "Stiffness", "Body", "Tension", nullptr, "Engine"},
+        {"Points", "Amp walk", "Time walk", "Wild", "Pitch lock", "Smooth", "Bounds", "Rate", nullptr, "Engine"},
+        {"Tune", "Formant", "Density", "Shape", "Envelope", "Mask", "Jitter", "Length", nullptr, "Engine"},
+        {"16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'", "Percussion", "Engine"},
+        {"Pitch", "Bend", "Bend time", "Decay", "Attack", "Colour", "Pulse", "Drive", "Tone", "Accent", "Engine"}
     };
     static_assert (std::size (data) == kindCount);
     return index < dataCount ? data[voice][index] : nullptr;
@@ -63,6 +63,7 @@ const char* displayText (const char* raw)
         {"CLOSED", "Closed"}, {"OPEN", "Open"}, {"CY", "Cymbal"}, {"CB", "Cowbell"},
         {"NOISE", "Noise"}, {"IMPULSE", "Impulse"}, {"RIPPLE", "Ripple"}, {"SADDLE", "Saddle"}, {"DUNE", "Dune"},
         {"LATTICE", "Lattice"}, {"KNOT", "Knot"}, {"CRATER", "Crater"}, {"ALL", "All"}, {"EUCLID", "Euclid"},
+        {"OFF", "Off"}, {"2 FAST", "2nd fast"}, {"2 SLOW", "2nd slow"}, {"3 FAST", "3rd fast"}, {"3 SLOW", "3rd slow"},
         {"RND 50", "Random 50%"}, {"RND 25", "Random 25%"}, {"INF", "Infinite"}, {"-INF", "Mute"},
         {"STRING", "String"}, {"BAR", "Bar"}, {"BELL", "Bell"}, {"DRUM", "Drum"},
         {"~STRING", "~String"}, {"~BAR", "~Bar"}, {"~BELL", "~Bell"}, {"~DRUM", "~Drum"}
@@ -506,7 +507,7 @@ void drawField (Raster& r, Rect b, const Row& row, const Plugin& p, int knob)
         rounded (r, x - 2, cy - 10, 21, 21, focused ? accent : teal, focused ? active : tileInk);
         center (r, x + 8, cy, tag, focused ? night : ice, face18);
     }
-    else
+    else if (knob == -1)
     {
         const int dir = a.page == firstPage (p) ? 1 : -1;
         chevron (r, x + 4, cy, dir, lilac);

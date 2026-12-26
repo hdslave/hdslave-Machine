@@ -195,6 +195,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K2 · PITCH | Set the engine’s base pitch. |
 | K3 · DECAY | Set how long the struck sound takes to fade. |
 | K3 · SWEEP | Set the depth of the initial pitch sweep. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **KIT · eight slots**
 
@@ -229,6 +230,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · WARP | Change the spatial scale of the scanned terrain. |
 | K2 · SPIN | Rotate the scanning ellipse. |
 | K3 · DRIFT | Let the center of the orbit wander. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **PHASE**
 
@@ -243,6 +245,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · SUB | Mix in an oscillator one octave below. |
 | K2 · FOLD | Wavefold the signal for more harmonics. |
 | K3 · GRIT | Hold samples to roughen the waveform. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **VOX**
 
@@ -257,6 +260,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · F ENV | Sweep the formants with the envelope. |
 | K2 · F DEC | Set how long the formant sweep lasts. |
 | K3 · LENGTH | Set the voice duration. INF sustains to note-off. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 </details>
 
@@ -282,6 +286,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · MALLET | Change the hardness of the excitation. |
 | K2 · NOISE | Mix noise into the pitched sound. |
 | K3 · SCATTER | Move the resonances away from their nominal ratios. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **PLUCK**
 
@@ -296,6 +301,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · STIFF | Stretch the string’s overtones. |
 | K2 · BODY | Adjust the contribution of the resonant body. |
 | K3 · TENSION | Start the string above or below pitch and let it settle. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **GENDY**
 
@@ -310,6 +316,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · SMOOTH | Round the segments between breakpoints. |
 | K2 · BOUNDS | Set the limits of the random walks. |
 | K3 · RATE | Change how often the breakpoints move. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 </details>
 
@@ -335,6 +342,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · MASK | Choose which pulses are left out. |
 | K2 · JITTER | Displace pulse timing to add irregularity. |
 | K3 · LENGTH | Set the voice duration. INF sustains to note-off. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **ORGAN**
 
@@ -349,6 +357,8 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · 2' | Set the level of the 2' organ drawbar. |
 | K2 · 1 3/5' | Set the level of the 1 3/5' organ drawbar. |
 | K3 · 1 1/3' | Set the level of the 1 1/3' organ drawbar. |
+| PERC (0.2.7) | Strike the 2nd or 3rd harmonic with the first key, fast or slow to die away. V2 only. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 **KICK**
 
@@ -365,6 +375,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K2 · DRIVE | Strengthen saturation in the voice. |
 | K3 · TONE | Change the tone color of this engine. |
 | K3 · ACCENT | Set how strongly velocity pushes level and drive. |
+| ENGINE (0.2.7) | V1 is the original, V2 the refined one. A new one starts on V2, an older project opens on V1. |
 
 </details>
 

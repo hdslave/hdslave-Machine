@@ -8,8 +8,8 @@ Separate desktop CLAP build of **hdslave Machine** for **FL Studio** (2024+) and
 - **Standalone from the MPC Sample build:** this directory is completely separate from the MPC Sample build in the repository root (`../src`, `../build.sh`). GitHub releases remain MPC Sample-only for now while the desktop builds are being finalized.
 
 The next version also takes the machine names and emblems of the MPC build's 0.2.4, FM TONE's second engine from its
-0.2.5, and the drums' MD and AR engines with Kit Chrome and Kit Ember from its 0.2.6. Projects saved before them sound the
-same.
+0.2.5, the drums' MD and AR engines with Kit Chrome and Kit Ember from its 0.2.6, and the other machines' second engine from its
+0.2.7. Projects saved before them sound the same.
 
 After 0.1.6, for the next version: a preset or a project loaded while notes sound makes no click (the MPC build's 0.2.3
 fix); a panel edit or a learned controller, with a value the host sets later in the same block for that parameter, no

@@ -177,7 +177,7 @@ std::vector<Scenario> scenarios()
             s.name = prefix + s.name;
             const bool drum = was.name.rfind ("machine-", 0) == 0 && was.name.size() == 9 && was.name[8] >= '1' && was.name[8] <= '6';
             if (was.name == "kit-groove")
-                for (int slot = 1; slot <= 7; ++slot) s.values.push_back ({ "Kit " + std::to_string (slot) + " Data J", engine });
+                for (int slot = 1; slot <= 8; ++slot) s.values.push_back ({ "Kit " + std::to_string (slot) + " Data J", slot == 8 ? 0.0 : engine }); // (RAW TONE's on V1)
             else if (drum) s.values.push_back ({ "Data J", engine });
             else continue;
             list.push_back (s);
@@ -207,6 +207,63 @@ std::vector<Scenario> scenarios()
         s.name = s.preset = key;
         for (int b = 0; b < 24; ++b) s.events.push_back ({ (uint64_t) b * 4001, Event::noteOn, "", (double) (36 + b * 5 % 8) });
         s.seconds = 3.0;
+        list.push_back (s);
+    }
+    // The second engine of TERRAIN to RESO KICK and of RAW TONE. What plays one of them without a prefix is on the engine
+    // a new one starts on, V2, so its hash moved with 0.2.7; the v1- ones have the hashes from before.
+    const std::vector<Scenario> then = list;
+    auto kindOf = [] (const Scenario& s) {
+        for (const auto& v : s.values)
+            if (v.first == "Machine") return (int) v.second;
+        return -1;
+    };
+    for (const Scenario& was : then)
+    {
+        const int m = kindOf (was);
+        if (was.name.rfind ("machine-", 0) != 0 || (m != 7 && m < 9)) continue;
+        Scenario s = was;
+        s.name = "v1-" + s.name;
+        s.values.push_back ({ m == 17 ? "Data K" : "Data J", 0.0 });
+        list.push_back (s);
+    }
+    for (const char* key : { "terrain-drone", "terrain-bass", "phase-lead", "phase-acid", "vox-choir", "vox-knock", "marimba", "gong", "pluck-harp",
+                             "pluck-bass", "gendy-insects", "gendy-buzz", "pulsar-rhythm", "pulsar-formant", "drawbar-organ", "full-organ",
+                             "resonator-kick", "boom-kick", "ground-sine" })
+        for (const Scenario& was : then)
+            if (was.name == std::string ("preset-") + key)
+            {
+                Scenario s = was;
+                s.name = "v1-" + s.name;
+                s.values.push_back ({ std::string (key).find ("-kick") != std::string::npos ? "Data K" : "Data J", 0.0 });
+                list.push_back (s);
+            }
+    for (const Scenario& was : then) // the kits with RAW TONE on their last pad, which is every new one
+        if (was.name == "preset-kit" || was.name == "kit-groove" || was.name == "rate-44100" || was.name == "rate-96000")
+        {
+            Scenario s = was;
+            s.name = "v1-" + s.name;
+            s.values.push_back ({ "Kit 8 Data J", 0.0 });
+            list.push_back (s);
+        }
+    for (const Scenario& was : then)
+        if (was.name == "kit-explorer")
+        {
+            Scenario s = was;
+            s.name = "v1-" + s.name;
+            for (int slot = 1; slot <= 8; ++slot) s.values.push_back ({ "Kit " + std::to_string (slot) + (slot == 1 ? " Data K" : " Data J"), 0.0 }); // (its first is RESO KICK)
+            list.push_back (s);
+        }
+    for (const int m : { 7, 9, 10, 11, 12, 13, 14, 15, 16, 17 })
+    {
+        Scenario s;
+        s.name = "v2-moving-" + std::to_string (m);
+        s.values = { { "Machine", (double) m }, { m == 17 ? "Data K" : "Data J", 1.0 } };
+        for (uint64_t b = 0; b < 12; ++b)
+            for (auto e : chordEvents (b * 7001, { (m == 17 ? 34 : 40) + (int) (b * 7 % 24) }, 9000)) s.events.push_back (e);
+        const char* const data[] = { "Data A", "Data B", "Data C", "Data D", "Data E", "Data F", "Data G", "Data H", "Data I" };
+        for (uint64_t k = 0; k < 54; ++k) s.events.push_back ({ 1000 + k * 1511, Event::param, data[k % 9], (double) (k * 7 % 12) / 11.0 });
+        std::stable_sort (s.events.begin(), s.events.end(), [] (const Event& a, const Event& b) { return a.frame < b.frame; });
+        s.seconds = 2.2;
         list.push_back (s);
     }
     return list;

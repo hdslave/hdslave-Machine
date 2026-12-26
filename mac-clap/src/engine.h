@@ -5,6 +5,8 @@
 #pragma once
 
 #include "drums.h"
+#include "tones.h"
+#include "finish.h"
 #include "dsp.h"
 #include "fm.h"
 #include "params.h"
@@ -131,6 +133,7 @@ public:
     {
         rate = (float) sampleRate;
         invRate = 1.0f / rate;
+        openOct = std::log2 (std::min (0.42f * rate, 19500.0f));
         dcCoef = 1.0f - 2.0f * dsp::pi * 10.0f / rate;
         modalNoiseCoef = std::exp (-1.0f / (0.015f * rate));
         modalNoiseRate = std::sqrt (48000.0f / rate); // white noise into the modes: as loud at any rate as at 48 kHz
@@ -140,7 +143,7 @@ public:
         for (int i = 0; i < 12; ++i) modalStrikeRef += modalStrike (i, pos, tilt);
         lineLength = 1024;
         while ((float) lineLength < rate / 11.5f) lineLength *= 2;
-        lineStore.assign ((size_t) lineLength * voiceCount, 0.0f);
+        lineStore.assign ((size_t) lineStride () * voiceCount, 0.0f);
         sharedDirty = true;
         reset();
     }
@@ -151,6 +154,7 @@ public:
             voice = Voice {};
         lfoPhase = 0;
         subLeft = 0;
+        shaft = 0;
         lfoHeld = 0.0f;
         bendSemis = 0.0f;
         wheel = 0.0f;
@@ -307,6 +311,7 @@ public:
             if (right == nullptr) std::fill (scratch, scratch + n, 0.0f);
             subLeft -= n;
             done += n;
+            shaft += (uint64_t) n * (uint32_t) (pitchRatio * 16777216.0f);
         }
         publishMeters();
     }
@@ -340,6 +345,7 @@ private:
     // plug-in is activated, never on the audio thread).
     std::vector<float> lineStore;
     uint32_t lineLength = 4096;
+    uint32_t lineStride () const { return 2 * tones::ringRoom (lineLength); } // from one voice's to the next's: V2 has two strings in it
     std::atomic<float> meters[8] {};
     std::atomic<uint8_t> lastSlot { 0 };
     std::atomic<uint32_t> slotHits { 0 };
@@ -360,6 +366,12 @@ private:
     // The second engine's too: what each voice's sub-block moves between and its filter's past, HARM's wave and MIX's two gains.
     fm::State fmStates[voiceCount] {};
     drums::State drumStates[voiceCount] {};
+    tones::State toneStates[voiceCount] {};
+    tones::Extra toneExtras[voiceCount] {};
+    finish::State finishStates[voiceCount] {};
+    finish::Filter* lastFilter = &finishStates[0].filter; // the last one worked out
+    float openOct = 0.0f;                                 // a cutoff this high is as good as none
+    uint64_t shaft = 0; // how far ORGAN's wheels have turned, a key down or not: samples, the bend in them, 24 bits after the point
     drums::Tuning tunings[kitSlots + 1] {}; // the slots', then the machine's on its own
     fm::Wave fmWave;
     float mixFor = -1.0f, mixX = 1.0f, mixY = 0.0f, harmFor = 0.0f, harmBusy = 1.0f, feedFor = 0.0f, feedTurns = 0.0f;
@@ -439,13 +451,27 @@ private:
         const auto a = &to - voices, b = &from - voices;
         to = from;
         noteIds[a] = noteIds[b];
+        if (from.kind == fmTone || from.engine != drums::v1) finishStates[a] = finishStates[b];
         if (from.kind == fmTone) fmStates[a] = fmStates[b];
-        if (from.engine != drums::v1) drumStates[a] = drumStates[b];
+        if (from.engine != drums::v1 && from.kind <= efm) drumStates[a] = drumStates[b];
+        if (from.engine != drums::v1 && from.kind > efm)
+        {
+            toneStates[a] = toneStates[b];
+            if (from.kind == modal) toneExtras[a].bank = toneExtras[b].bank;
+            if (from.kind == pluck)
+            {
+                toneExtras[a].strings = toneExtras[b].strings;
+                const uint32_t ring = tones::ringRoom (lineLength), used = std::min (ring, toneExtras[b].strings.size + tones::beyond);
+                for (uint32_t k = 0; k < 2; ++k)
+                    std::copy_n (&lineStore[(size_t) b * lineStride () + k * ring], used, &lineStore[(size_t) a * lineStride () + k * ring]);
+            }
+            return;
+        }
         if (from.kind != pluck) return;
         // The string, as far back as the copy reads in its two sub-blocks at most: a period, and a tenth for TENSION.
         const uint32_t mask = lineLength - 1, reach = (uint32_t) std::min ((float) lineLength, 1.1f * from.st[4] + 2.0f * (float) sub);
-        const float* source = &lineStore[(size_t) b * lineLength];
-        float* line = &lineStore[(size_t) a * lineLength];
+        const float* source = &lineStore[(size_t) b * lineStride ()];
+        float* line = &lineStore[(size_t) a * lineStride ()];
         for (uint32_t j = 1; j <= reach; ++j) line[(from.write - j) & mask] = source[(from.write - j) & mask];
     }
 
@@ -477,9 +503,10 @@ private:
         Patch& patch = slot >= 0 ? slots[slot] : main;
         fillPatch (patch, kind, slot, dataDestNow, dataOffsetNow);
         if (slot >= 0) fillSlotMix ((uint32_t) slot);
-        // A drum plays out on the ENGINE it was struck with.
-        voice.engine = kind >= bd && kind <= efm ? (uint8_t) patch.v[9] : (uint8_t) drums::v1;
-        if (voice.engine != drums::v1) drumStates[&voice - voices].start (voice.noise.s);
+        // A note plays out on the ENGINE it was struck with (FM TONE's can change under it).
+        voice.engine = kind == fmTone ? (uint8_t) drums::v1 : (uint8_t) patch.v[engineOf (kind)];
+        if (voice.engine != drums::v1 && kind <= efm) drumStates[&voice - voices].start (voice.noise.s);
+        if (voice.engine != drums::v1 && kind > efm) toneStates[&voice - voices].begin (voice.noise.s, vel, key, firstKey (voice));
         if (kind == gendy) // a sine over its POINTS to start from, so the first cycles are a tone with no offset
         {
             const int points = std::min (16, std::max (3, (int) patch.v[0]));
@@ -626,7 +653,7 @@ private:
             if (subEnd) voice.on = false;
             return;
         }
-        if (voice.engine != drums::v1) machineDone = renderDrum (voice, patch, buf, n);
+        if (voice.engine != drums::v1) machineDone = voice.kind <= efm ? renderDrum (voice, patch, buf, n) : renderTone (voice, patch, buf, n);
         else switch (voice.kind)
         {
             case fmTone:
@@ -652,6 +679,12 @@ private:
         }
         for (uint32_t i = 0; i < n && voice.fadeIn > 0; ++i, --voice.fadeIn)
             buf[i] *= (float) (voice.fadeInLen - voice.fadeIn + 1) / (float) voice.fadeInLen;
+
+        if (voice.engine != drums::v1 || driven)
+        {
+            settle (voice, finishVoice (voice, patch, buf, left, right, n, boundary, subEnd, at, ! driven), machineDone, subEnd);
+            return;
+        }
 
         // The filter, its cutoff set from the envelope where this sub-block starts (or where the voice did).
         if (boundary || voice.fresh)
@@ -695,7 +728,7 @@ private:
         const float fAtk = filterAttackStep, fDec = filterDecayCoef, aAtk = ampAttackStep, aDec = ampDecayCoef, aRel = ampReleaseCoef;
         const float dGain = driveGain, dMakeup = driveMakeup;
         const uint32_t holdFrames = ampHoldFrames;
-        const bool inf = ampInf, drv = driving && ! driven;
+        const bool inf = ampInf, drv = driving;
         const uint8_t fKind = filterKind;
         for (uint32_t i = 0; i < n; ++i)
         {
@@ -784,11 +817,25 @@ private:
         voice.filterStage = filterStageL, voice.ampStage = ampStageL, voice.holdLeft = holdLeftL, voice.prime = primeL;
         voice.filter = f;
         voice.tail = tailL;
+        settle (voice, peak, machineDone, subEnd);
+    }
+    // A voice of a second engine, after its machine (finish.h).
+    [[gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, const float* x, float* left, float* right, uint32_t n, bool boundary,
+                                         bool subEnd, uint32_t at, bool drives)
+    {
+        const bool slot = voice.slot >= 0;
+        const finish::Section section { cutoffOct, envOct, reso, openOct, rate, filterAttackStep, filterDecayCoef, ampAttackStep, ampDecayCoef,
+                                        ampReleaseCoef, driveGain, driveMakeup, voice.velocity * volumeNow * (slot ? patch.level : 1.0f),
+                                        slot ? patch.panL : 1.0f, slot ? patch.panR : 1.0f, ampHoldFrames, filterKind, ampInf, driving && drives };
+        return finish::voice (voice, finishStates[&voice - voices], lastFilter, section, x, left, right, n, boundary, subEnd, at);
+    }
+    void settle (Voice& voice, float peak, bool machineDone, bool subEnd)
+    {
         voice.meter = std::max (peak, voice.meter * 0.85f);
         // Ended (its machine quiet, its amp closed, or choked away): it stops where the sub-block does, whatever the
         // host's blocks, so the last samples are the same however they are cut.
         // A machine that is done still waits for a resonant filter's ringing to die away.
-        const bool quiet = machineDone && (bypass || voice.tail < silent);
+        const bool quiet = machineDone && (voice.filterBypass || voice.tail < silent);
         if (subEnd && (quiet || voice.ampStage == Voice::ended || (voice.choking && voice.choke <= 0.0f))) voice.on = false;
         if (! std::isfinite (voice.filter.ic1) || ! std::isfinite (voice.filter.ic2)) voice.filter.reset(); // never stuck on NaN
     }
@@ -932,6 +979,22 @@ private:
     {
         return drums::render (drumStates[&voice - voices], tunings[voice.slot >= 0 ? voice.slot : (int) kitSlots], voice.engine, voice.kind,
                               { p.v, p.knob, pitchRatio }, rate, out, n);
+    }
+
+    // TERRAIN to ORGAN and RAW TONE on V2 (tones.h).
+    bool renderTone (Voice& voice, const Patch& p, float* out, uint32_t n)
+    {
+        const auto at = &voice - voices;
+        const float hz = voice.kind == gnd ? p.v[1] : voice.kind == kick ? p.v[0] * voice.st[7] : voice.noteHz;
+        return tones::render (toneStates[at], toneExtras[at], voice.kind, { p.v, p.knob, hz * pitchRatio, rate },
+                              &lineStore[(size_t) at * lineStride ()], lineLength, shaft, out, n);
+    }
+    // Whether no other key is down as this one goes down (keys that go down with it do not count).
+    bool firstKey (const Voice& voice) const
+    {
+        for (const auto& other : voices)
+            if (&other != &voice && other.on && other.kind == voice.kind && ! other.fresh && ! other.released && ! other.choking) return false;
+        return true;
     }
 
     // And on V1.
@@ -1552,7 +1615,7 @@ private:
     // BODY rings a wooden box, TENSION starts it sharp (or flat) and lets it settle.
     bool renderPluck (Voice& voice, const Patch& p, float* __restrict out, uint32_t n, bool slow)
     {
-        float* line = &lineStore[(size_t) (&voice - voices) * lineLength];
+        float* line = &lineStore[(size_t) (&voice - voices) * lineStride ()];
         const uint32_t mask = lineLength - 1;
         const float hz = voice.noteHz * pitchRatio * std::exp2 (p.v[0] / 12.0f);
         const float a = 0.08f + 0.92f * p.knob[2];

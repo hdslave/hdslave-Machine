@@ -10,7 +10,7 @@ using ui::draw::Raster;
 using ui::draw::Ink;
 constexpr auto none = CLAP_INVALID_ID;
 constexpr int kitPages = 7, mixPages = kitPages + 2 * kitSlots;
-constexpr uint32_t pages = mixPages + kitSlots;
+constexpr uint32_t kickPages = mixPages + kitSlots, pages = kickPages + 2;
 constexpr const char* tabName[] = {"VOICE", "FM ENV", "MIX", "FILTER", "AMP", "LFO"};
 
 Plugin& get (const void* plugin) { return of (static_cast<const clap_plugin*> (plugin)); }
@@ -52,6 +52,13 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         std::snprintf (page->page_name, sizeof (page->page_name), "Slot %u %s", slot + 1, bank ? "G-J" : "A-F");
         for (unsigned i = 0; i < (bank ? 4u : 6u); ++i) ids[i] = kitDataId (slot, bank * 6 + i);
         if (bank) ids[4] = kitId (slot, kitLevel), ids[5] = kitId (slot, kitPan);
+    }
+    else if (n >= kickPages) // RESO KICK's ENGINE, its eleventh Data: the slots', then the machine's own
+    {
+        const bool last = n > kickPages;
+        std::snprintf (page->page_name, sizeof (page->page_name), "Kick engine %s", last ? "7-8" : "1-6");
+        for (unsigned i = 0; i < (last ? 2u : 6u); ++i) ids[i] = kitDataId (i + (last ? 6 : 0), 10);
+        if (last) ids[2] = dataK, ids[3] = ParamId::machine, ids[4] = filterFreq, ids[5] = volume;
     }
     else
     {
@@ -126,7 +133,15 @@ struct Fields
         }
     }
     int lines() const { return (n + 1) / 2; }
-    int bankAt (Tab tab, int i) const { return i >= (tab == Tab::Env ? 4 : 6); }
+    // Where row `i` is on the knob pages: a machine that skips Data has fewer rows than places.
+    int place (Tab tab, int i) const { return tab == Tab::Voice ? rows[i]->data : i; }
+    int bankAt (Tab tab, int i) const { return place (tab, i) >= (tab == Tab::Env ? 4 : 6); }
+    // Its knob on that page, or -2: RESO KICK's ENGINE, an eleventh, is for the touch and the encoder alone.
+    int knobAt (Tab tab, int i) const
+    {
+        const int at = place (tab, i);
+        return tab == Tab::Voice && at >= 10 ? -2 : at - bankAt (tab, i) * (tab == Tab::Env ? 4 : 6);
+    }
 };
 
 void chooseTab (Plugin& p, Tab tab, bool toggle)
@@ -138,7 +153,9 @@ void chooseTab (Plugin& p, Tab tab, bool toggle)
     const Fields f (p);
     const unsigned base = firstPage (p);
     const bool second = toggle && a.page == base && f.n && f.bankAt (tab, f.n - 1);
-    a.focus = !f.n ? kitId (p.slotPicked, ParamId::kitLevel) : f.rows[second ? (tab == Tab::Env ? 4 : 6) : 0]->id;
+    int first = 0;
+    while (second && !f.bankAt (tab, first)) ++first;
+    a.focus = !f.n ? kitId (p.slotPicked, ParamId::kitLevel) : f.rows[first]->id;
     suggest (p, base + second, true);
 }
 
@@ -514,7 +531,7 @@ uint32_t render (const void* plugin, const sixteen_screen_surface_t* surface, bo
                 if (!full && old.id == row.id && old.value == row.value && !std::strcmp (old.name, row.name) && !std::strcmp (old.text, row.text)) continue;
                 Rect b = fieldRect (f, i);
                 const int bank = f.bankAt (a.tab, i);
-                const int knob = a.page == firstPage (p) + bank ? i - bank * (a.tab == Tab::Env ? 4 : 6) : -1;
+                const int knob = a.page == firstPage (p) + bank ? f.knobAt (a.tab, i) : -1;
                 drawField (r, b, row, p, knob);
                 mark (b);
                 diagram = true;

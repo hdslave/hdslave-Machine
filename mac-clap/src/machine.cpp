@@ -185,7 +185,7 @@ void newMachine (Plugin& p, uint32_t id, float before, float after, uint32_t tim
     if (id == ParamId::machine)
     {
         const uint8_t kind = (uint8_t) std::min<int> ((int) after, kindCount - 1), was = (uint8_t) std::min<int> ((int) before, kindCount - 1);
-        if (kind == kit) // KIT's Data are the slots': Data A-J keep what they had, for the machine left
+        if (kind == kit) // KIT's Data are the slots': Data A-K keep what they had, for the machine left
         {
             p.beforeKit.store (was, std::memory_order_relaxed);
             return;
@@ -257,7 +257,7 @@ bool paramsFromText (const clap_plugin* plugin, clap_id id, const char* text, do
     const auto& p = of (plugin);
     const Param& par = paramAt ((uint32_t) index);
     float v = 0.0f;
-    // Data A-J read in their machine's units (a KIT's own Data are plain numbers, as they show).
+    // Data A-K read in their machine's units (a KIT's own Data are plain numbers, as they show).
     uint32_t slot = 0, field = 0;
     const int k = dataOf (id);
     const uint8_t kind = par.text == Text::kitData && kitField (id, slot, field) ? slotMachineOf (p, slot) : machineOf (p);
@@ -401,7 +401,7 @@ void addShared (Plugin& p, ui::Group group, ui::Role role, uint32_t id, uint8_t 
             par.def, machineKind, bd);
 }
 
-// Data A-J a machine uses, as rows (`slot` -1 the main machine's).
+// Data A-K a machine uses, as rows (`slot` -1 the main machine's).
 void addData (Plugin& p, uint8_t kind, int slot, ui::Group group, uint8_t machineKind)
 {
     // Data I is not V1's: FM DRUM's FDBK, and FM TONE's RATIO B2 (V1 has one ratio for both Bs).
@@ -654,6 +654,7 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
     float &ratioB2 = loaded[paramIndex (ParamId::dataI)], &engine = loaded[paramIndex (ParamId::dataJ)];
     ratioB2 = engine = 0.0f;
     uint8_t before = kindCount;
+    bool engines = false;
     for (uint32_t i = 0; i < header[1]; ++i)
     {
         struct { uint32_t id; float value; } pair {};
@@ -663,12 +664,22 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
             if (pair.value >= 0.0f && pair.value < (float) kindCount && (uint8_t) pair.value != kit) before = (uint8_t) pair.value;
             continue;
         }
+        engines = engines || pair.id == ParamId::dataK;
         const int index = paramIndex (pair.id);
         if (index >= 0) loaded[index] = clampParam (paramAt ((uint32_t) index), pair.value);
     }
+    const auto kind = (uint8_t) loaded[paramIndex (ParamId::machine)];
+    // From before any machine had an ENGINE: Data I and J meant something to RESO KICK alone, and a host may have left
+    // anything in the others'. They play their first engine.
+    if (! engines)
+    {
+        if ((kind == kit ? before : kind) != kick) ratioB2 = engine = 0.0f;
+        for (uint32_t slot = 0; slot < kitSlots; ++slot)
+            if (slotKinds[(int) loaded[paramIndex (kitId (slot, ParamId::kitMachine))]] != kick)
+                loaded[paramIndex (kitDataId (slot, 8))] = loaded[paramIndex (kitDataId (slot, 9))] = 0.0f;
+    }
     // FM TONE from before it had a second engine: 0 in ENGINE keeps it on the first. RATIO B2 (0 too, and not heard
     // there) takes RATIO B1's place, so a change to the second starts from the same ratios.
-    const auto kind = (uint8_t) loaded[paramIndex (ParamId::machine)];
     if ((kind == kit ? before : kind) == fmTone && engine == 0.0f && ratioB2 == 0.0f) ratioB2 = loaded[paramIndex (ParamId::dataD)];
     setAll (p, loaded, before);
     askPaint (p);

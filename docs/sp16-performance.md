@@ -96,6 +96,46 @@ Every MD and AR drum peaks below its V1. The closed hat's mean is higher because
 
 V1 costs what it did in 0.2.5: its nine struck workloads changed by at most 0.1% in the mean and 0.6% at the peak. These are model counts: no SP-16 was timed.
 
+## The other machines' V2 (0.2.7)
+
+Eight held notes (RAW TONE and RESO KICK: one hit), 64-frame callbacks at 44.1 kHz over blocks 48–192, on V1 and on V2 of the same build.
+
+| Machine | Mean instructions, V1 | V2 | Change | Peak, V1 | V2 | L1 data misses, V1 → V2 |
+|---|---:|---:|---:|---:|---:|---:|
+| RAW TONE, one hit | 10,857 | 4,136 | −61.9% | 12,250 | 4,493 | 3 → 1 |
+| TERRAIN | 77,850 | 74,163 | −4.7% | 77,850 | 74,163 | 3 → 2 |
+| PHASEBEND | 91,978 | 70,403 | −23.5% | 91,978 | 70,403 | 3 → 2 |
+| VOWEL | 123,563 | 69,720 | −43.6% | 130,213 | 76,964 | 3 → 2 |
+| MALLET | 98,438 | 50,039 | −49.2% | 98,438 | 69,891 | 2 → 69 |
+| PLUCK | 67,402 | 56,805 | −15.7% | 67,402 | 57,503 | 87 → 324 |
+| WANDER | 72,994 | 34,991 | −52.1% | 75,317 | 36,395 | 11 → 2 |
+| PULSAR | 97,585 | 38,134 | −60.9% | 135,652 | 44,885 | 4 → 2 |
+| ORGAN | 58,282 | 35,299 | −39.4% | 58,282 | 35,299 | 3 → 2 |
+| RESO KICK, one hit | 16,640 | 9,187 | −44.8% | 16,640 | 9,187 | 3 → 1 |
+
+Eight new notes struck in one callback over eight held ones, at the peak:
+
+| Machine | V1 | V2 | Change |
+|---|---:|---:|---:|
+| PLUCK | 234,196 | 185,656 | −20.7% |
+| MALLET | 377,715 | 194,094 | −48.6% |
+| WANDER | 175,609 | 98,061 | −44.2% |
+| ORGAN | 145,348 | 112,071 | −22.9% |
+
+The filter, DRIVE, amp and pan after every new engine work four samples at a time from 0.2.7. The new engines of 0.2.5 and 0.2.6 gain from that too, 0.2.6 against 0.2.7 (KIT's last slot plays RAW TONE's V2 now):
+
+| Workload | Mean instructions, 0.2.6 | 0.2.7 | Change | Peak, 0.2.6 | 0.2.7 | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| FM TONE, eight held, filter open | 65,338 | 65,171 | −0.3% | 65,338 | 65,171 | −0.3% |
+| FM TONE, eight busy voices held | 117,422 | 103,769 | −11.6% | 118,576 | 103,778 | −12.5% |
+| FM Keys triad | 38,249 | 31,602 | −17.4% | 39,541 | 32,894 | −16.8% |
+| KIT on MD, all eight slots struck | 46,854 | 38,732 | −17.3% | 110,394 | 88,376 | −19.9% |
+| KIT on AR, all eight slots struck | 54,030 | 45,910 | −15.0% | 124,915 | 102,897 | −17.6% |
+
+V2 works on four samples at a time and 32 frames ahead, whatever the callback's size. TERRAIN runs two points at twice the rate where V1 runs one, so it saves least. PLUCK's two strings hold more than V1's one, and with eight low notes they no longer fit the L1 cache beside the rest: how much of its saving that takes back, only a unit can show. What a knob means is worked out again only when it moves.
+
+V1 costs what it did in 0.2.6, within 0.3%, and its drums within 1.6%. These are model counts: no SP-16 was timed. An instruction count can flatter an engine. On an Apple ARM64 core, V2 takes 30–64% fewer cycles a block than V1 on eight machines. The two cheapest gain nothing there: RAW TONE takes about as many, RESO KICK 12% more.
+
 ## Reproducing the comparison
 
 Use the [SP-16 build instructions](../README.md#sp-16) and the GCC 11.4.0 image. In a checkout of the previous local commit `792153f`, build with `make sp16` and save its CLAP as `build/previous.clap` in the new checkout. On the host, extract the released CLAP for the compatibility test.

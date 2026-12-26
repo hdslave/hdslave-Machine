@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.6-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.7-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -69,7 +69,17 @@ A few controls do more on AR:
 - **Snare:** **Body** brings up a second tone a fifth higher and a sharper crack at the start.
 - **FM Drum:** **Sweep** at 0 gives a hard snare. From about a third up it gives a kick that holds its level.
 
-In a kit, each slot has its own **Engine**, so one kit can mix all three. **Kit Chrome** is all MD and **Kit Ember** all AR. Your older projects and the other presets play V1 and sound as they did. FM Drum's **Feedback** works on MD and AR and shows a dash on V1.
+In a kit, each slot has its own **Engine**, so one kit can mix all three. **Kit Chrome** is all MD and **Kit Ember** all AR. Your older projects and the drums in the other presets play V1 and sound as they did. FM Drum's **Feedback** works on MD and AR and shows a dash on V1.
+
+### Choose the other machines' engine
+
+**Raw Tone**, **Terrain**, **Phasebend**, **Vowel**, **Mallet**, **Pluck**, **Wander**, **Pulsar**, **Organ** and **Reso Kick** have an **Engine** control too, with **V1** and **V2**. V1 is the original sound. V2 is cleaner on high notes and fuller: Vowel has two more formants and some breath, Mallet and Pluck move as they die away, Organ has tonewheels and a key click, and Reso Kick rounds off as it falls.
+
+New sounds and the presets play V2. Your older projects open on V1 and sound as they did.
+
+On V2 a soft hit is mellower as well as quieter. Organ and Raw Tone only get quieter.
+
+On V2, Organ’s **Percussion** strikes a short second or third harmonic when you play. It sounds on the first key and stays quiet until you lift them all.
 
 ### Move two controls together
 
@@ -107,7 +117,7 @@ Choose **Kit**, open **SLOT** and tap one of the eight cells on the left. Tap **
 
 ![The 12 voices available for slot 4. The numbers match the main machine list.](slots.png)
 
-![Slot 4 set to Reso Kick with ten controls across two banks](slot-kick.png)
+![Slot 4 set to Reso Kick with its controls across two banks](slot-kick.png)
 
 Play MIDI notes **36–43** or **60–67** for slots 1–8. The mapping repeats every eight semitones. A closed hi-hat cuts off an open one.
 

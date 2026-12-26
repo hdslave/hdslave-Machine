@@ -19,6 +19,7 @@ def workloads():
               'MIDI clock', 'idle clock', 'PLUCK replace', 'MODAL replace', 'GENDY replace', 'filter bypass']
     cases = {i: name for i, name in enumerate(names) if name}
     cases.update({n + i: f'{names[i]} {engine}' for n, engine in ((100, 'MD'), (200, 'AR')) for i in (1, 2, 3, 4, 5, 6, 8)})
+    cases.update({n + i: f'{names[i]} {engine}' for n, engine in ((200, 'V2'), (300, 'V1')) for i in (7, *range(9, 18))})
     cases.update({46: 'ORGAN replace', 47: 'ORGAN double', 48: 'ORGAN offset', 49: 'ORGAN clock each frame'})
     for i, spacing in enumerate((1, 2, 3, 4, 7, 15)):
         for start, sound in [(40, 'ORGAN'), (70, 'FM')]:

@@ -1,12 +1,13 @@
 // hdslave Machine's cost: renders patches through the CLAP entry for SECONDS at 48 kHz in 128-frame blocks, as
 // Melodee plays them, and prints the time a block takes here. tools/bench.sh runs it under callgrind for instruction
 // counts (exact and repeatable, unlike timings on a computer that is not the MPC).
-//   bench [worst|fm|kit|kit-md|kit-ar|stopped|terrain|phase|vox|modal|pluck|gendy|pulsar|organ|kick|flood] [SECONDS]
+//   bench [worst|fm|kit|kit-md|kit-ar|stopped|raw|terrain|phase|vox|modal|pluck|gendy|pulsar|organ|kick|flood] [SECONDS] [ENGINE]
 // worst: FM TONE's eight voices held, every operator busy, the filter resonant and swept by the LFO, drive on.
 // fm: a three-note chord on FM Keys. kit: KIT playing a busy groove. stopped: nothing sounding. A machine's name:
 // eight of its voices held (struck ones struck again every second; KICK a hit every sixteenth). flood: ORGAN's
 // eight held voices again, but a host block a frame, so every render fragment is one sample long -- the shape
-// the per-voice coefficient cache answers to (count its instructions per 128 samples against organ's).
+// the per-voice coefficient cache answers to (count its instructions per 128 samples against organ's). ENGINE, 0 for V1
+// and 1 for V2, is for a machine by its name; without it, the one a new machine starts on.
 #include "../src/machine.cpp"
 
 #include <chrono>
@@ -35,20 +36,20 @@ int main (int argc, char** argv)
         values = { { dataA, 0.0 }, { fmALevel, 0.8 }, { fmBLevel, 0.8 }, { fmAEnd, 1.0 }, { fmBEnd, 1.0 }, { dataE, 0.9 }, { dataG, 0.6 },
                    { dataH, 0.5 }, { filterReso, 0.8 }, { filterFreq, 0.6 }, { filterEnv, 0.5 }, { lfoDest, 1 }, { lfoDepth, 0.7 },
                    { lfoSpeed, 0.7 }, { ampDrive, 0.5 } };
-    else if (mode == "kit")
-        values = { { machine::ParamId::machine, 8 }, { filterFreq, 0.85 }, { filterReso, 0.3 } };
-    if (mode == "kit-md" || mode == "kit-ar") // KIT's groove with every drum on that engine
+    else if (mode == "kit" || mode == "kit-md" || mode == "kit-ar") // KIT's groove with every slot on that engine
     {
         values = { { machine::ParamId::machine, 8 }, { filterFreq, 0.85 }, { filterReso, 0.3 } };
-        for (uint32_t s = 0; s < machine::kitSlots; ++s) values.push_back ({ machine::kitDataId (s, 9), mode == "kit-md" ? 0.5 : 1.0 });
+        for (uint32_t s = 0; s < machine::kitSlots; ++s) values.push_back ({ machine::kitDataId (s, 9), mode == "kit" ? 0.0 : mode == "kit-md" ? 0.5 : 1.0 });
     }
     const bool kits = mode.rfind ("kit", 0) == 0;
     int kind = -1;
     const char* const modes[] = { "terrain", "phase", "vox", "modal", "pluck", "gendy", "pulsar", "organ", "kick" }; // the code's names, not the screen's
     for (int k = 9; k < machine::kindCount; ++k)
         if (mode == modes[k - 9]) kind = k;
+    if (mode == "raw") kind = machine::gnd;
     if (mode == "flood") kind = machine::organ; // a cached machine held, as organ holds it, a frame a block
     if (kind >= 0) values = { { machine::ParamId::machine, (double) kind }, { filterFreq, 0.8 }, { filterReso, 0.3 } };
+    if (kind >= 0 && argc > 3) values.push_back ({ machine::dataId (machine::engineOf ((uint8_t) kind)), std::atof (argv[3]) });
 
     struct Events
     {

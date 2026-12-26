@@ -12,8 +12,9 @@ extern "C" __attribute__ ((noinline, used)) void bench_end ()
 int main (int argc, char** argv)
 {
     assert (argc == 3);
-    // 101-108 and 201-208 are 1-8 with the drums on MD and on AR.
+    // 101-108 and 201-208 are 1-8 with the drums on MD and on AR, 207-217 RAW TONE to RESO KICK on V2, 307-317 on V1.
     const int number = atoi (argv[2]), engine = number / 100, mode = number % 100;
+    const double chosen = engine == 1 ? .5 : engine == 2 ? 1. : 0.;
     // 0-17 are machine indices, 18 is idle, 19 is FM Keys. 20-33 cover busy
     // chords, automation and clock. 40-55 and 70-85 split ORGAN and FM respectively.
     const bool organ = mode >= 40 && mode < 60;
@@ -54,9 +55,9 @@ int main (int argc, char** argv)
         if (!b)
         {
             if (kind) e.param (id::machine, kind);
-            if (engine && kind != machine::kit) e.param (id::dataJ, engine * .5);
+            if (engine && kind != machine::kit) e.param (machine::dataId (machine::engineOf (uint8_t (kind))), chosen);
             if (engine && kind == machine::kit)
-                for (uint32_t slot = 0; slot < machine::kitSlots; slot++) e.param (machine::kitDataId (slot, 9), engine * .5);
+                for (uint32_t slot = 0; slot < machine::kitSlots; slot++) e.param (machine::kitDataId (slot, 9), chosen);
             if (busy)
             {
                 e.param (id::dataA, 0);

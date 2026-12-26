@@ -275,7 +275,7 @@ std::string resolveBinaryPath (const std::string& clapPath, std::string& baseOut
 #endif
 }
 
-// 0.1.5: Machine's own reports (a new machine's Data A-J reset after automation, and a Data value told back after
+// 0.1.5: Machine's own reports (a new machine's Data A-K reset after automation, and a Data value told back after
 // one) survive a host whose queue is full: kept, told once later with their current values, with a request to be run
 // again (a block while active, a flush while not). A flush with no queue at all keeps them too, and asks for no flush
 // from inside it (a host that answered with another such flush would loop).
@@ -293,7 +293,7 @@ bool testRefusedReports (const clap_plugin_factory_t* factory, const char* id)
     clap_host_t host { CLAP_VERSION, &ctx, "hdslave-strict-host", "hdslave", "", "1.0.0",
                        hostGetExtension, hostRequestRestart, hostRequestProcess, hostRequestCallback };
     ctx.expectedHost = &host;
-    const clap_id machine = 0, dataB = 2, data[10] = { 1, 2, 3, 4, 5, 6, 7, 8, 33, 34 }; // Data A-H, I, J
+    const clap_id machine = 0, dataB = 2, data[11] = { 1, 2, 3, 4, 5, 6, 7, 8, 33, 34, 35 }; // Data A-H, I to K
     for (bool active : { true, false })
     {
         const clap_plugin_t* plug = factory->create_plugin (factory, &host, id);
@@ -304,7 +304,7 @@ bool testRefusedReports (const clap_plugin_factory_t* factory, const char* id)
         Queue q;
         clap_output_events_t out { &q, queuePush };
         ParamEvents change, none;
-        change.add (machine, 9); // FM TONE to TERRAIN: Data A-J reset
+        change.add (machine, 9); // FM TONE to TERRAIN: Data A-K reset
         change.add (dataB, 0.9); // set after the reset: told back
         clap_input_events_t changeList = change.list(), noneList = none.list();
         float l[256] {}, r[256] {};
@@ -346,8 +346,8 @@ bool testRefusedReports (const clap_plugin_factory_t* factory, const char* id)
             params->flush (plug, &noneList, &out);
             check (plug->activate (plug, 48000.0, 32, 512) && plug->start_processing (plug), "activate again");
         }
-        // Each of the ten told exactly once, as it is now, after the call's own events: a block's last frame, a flush's 0.
-        check (q.values.size() == 10, "the ten Data told once each");
+        // Each of the eleven told exactly once, as it is now, after the call's own events: a block's last frame, a flush's 0.
+        check (q.values.size() == 11, "the eleven Data told once each");
         for (clap_id d : data)
         {
             double now = -1.0;

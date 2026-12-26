@@ -301,12 +301,12 @@ constexpr int machineCount = 18;
 int dataOf (clap_id id)
 {
     if (id >= 1 && id <= 8) return (int) id - 1;
-    if (id == 33 || id == 34) return 8 + (int) id - 33;
+    if (id >= 33 && id <= 35) return 8 + (int) id - 33;
     if (id >= 100 && id < 228)
     {
         const int f = (int) (id - 100) % 16;
         if (f >= 1 && f <= 8) return f - 1;
-        if (f == 11 || f == 12) return 8 + f - 11;
+        if (f >= 11 && f <= 13) return 8 + f - 11;
     }
     return -1;
 }
@@ -456,7 +456,7 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 139);
+    CHECK (count == 148);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -473,7 +473,7 @@ void parameters()
     CHECK (m.id ("Amp Attack") == 23 && m.id ("LFO Speed") == 29 && m.id ("LFO Dest") == 32);
     CHECK (m.id ("Kit 1 Machine") == 100 && m.id ("Kit 1 Data A") == 101 && m.id ("Kit 1 Level") == 109 && m.id ("Kit 1 Pan") == 110);
     CHECK (m.id ("Kit 8 Pan") == 100 + 7 * 16 + 10);
-    CHECK (m.id ("Data I") == 33 && m.id ("Data J") == 34 && m.id ("Kit 1 Data I") == 111 && m.id ("Kit 8 Data J") == 100 + 7 * 16 + 12);
+    CHECK (m.id ("Data I") == 33 && m.id ("Data J") == 34 && m.id ("Data K") == 35 && m.id ("Kit 8 Data K") == 100 + 7 * 16 + 13 && m.id ("Kit 1 Data I") == 111 && m.id ("Kit 8 Data J") == 100 + 7 * 16 + 12);
     CHECK (m.text ("Machine", 9) == "TERRAIN" && m.text ("Machine", 16) == "ORGAN" && m.text ("Machine", 17) == "RESO KICK");
     CHECK (m.text ("Kit 1 Machine", 11) == "RESO KICK" && m.text ("Kit 1 Machine", 7) == "MALLET");
     // Text: the machine's names, Data under the machine in use, a choice read back by its name.
@@ -519,9 +519,9 @@ void parameters()
     {
         if (machine == 8) continue; // KIT's own Data are plain numbers
         m.setup ({ { "Machine", (double) machine } });
-        for (uint32_t k = 0; k < 10; ++k)
+        for (uint32_t k = 0; k < 11; ++k)
         {
-            const std::string name = k < 8 ? dataNames[k] : (k == 8 ? "Data I" : "Data J");
+            const std::string name = std::string ("Data ") + (char) ('A' + k);
             for (double x : { 0.0, 0.07, 0.25, 0.5, 0.73, 0.9, 1.0 })
             {
                 const std::string first = m.text (name, x);
@@ -852,33 +852,386 @@ void fmEngines()
     }
 }
 
+// TERRAIN to RESO KICK and RAW TONE on their second engine (src/tones.h). A new one of them is on it, and an older
+// project on the first.
+void toneEngines()
+{
+    std::vector<float> l, r, l2, r2;
+    auto same = [] (const std::vector<float>& a, const std::vector<float>& b) { return a == b; };
+    for (const int machine : { 7, 9, 10, 11, 12, 13, 14, 15, 16, 17 })
+    {
+        const std::string name = machines[machine], engine = machine == 17 ? "Data K" : "Data J";
+        const std::vector<std::pair<std::string, double>> kind { { "Machine", (double) machine } };
+        auto on = [&] (Instance& m, double which) { m.setup (kind), m.setup ({ { engine, which } }); };
+        std::vector<At> tune;
+        for (uint64_t b = 0; b < 5; ++b)
+        {
+            const int key = (machine == 17 ? 34 : 45) + (int) (b * 7 % 12);
+            tune.push_back ({ b * 9001, At::on, key, b % 2 ? 0.6 : 1.0 }), tune.push_back ({ b * 9001 + 8000, At::off, key });
+        }
+        // The two are two sounds, kept through a save. An older project, which has no ENGINE in it, plays the first.
+        std::vector<std::vector<float>> both;
+        for (const double which : { 0.0, 1.0 })
+        {
+            Instance m, back;
+            m.setup (kind);
+            CHECK (m.text (engine) == "V2");
+            m.setup ({ { engine, which } });
+            m.plugin->reset (m.plugin); // (ORGAN's wheels turn from there)
+            m.render (1.2, tune, l, r);
+            CHECK (finite (l) && peak (l) > 0.05 && peak (l) < 2.0);
+            both.push_back (l);
+            loadState (back, savedState (m));
+            CHECK (back.text (engine) == (which > 0.0 ? "V2" : "V1"));
+            back.plugin->reset (back.plugin);
+            back.render (1.2, tune, l2, r2);
+            if (! same (l, l2) || ! same (r, r2)) std::printf ("FAIL %s on engine %.0f is not the same after a save\n", name.c_str(), which), ++failures;
+            if (which > 0.0) continue;
+            Instance old;
+            loadState (old, stateWithout (savedState (m), machine == 17 ? std::vector<uint32_t> { 35 } : std::vector<uint32_t> { 33, 34, 35 }));
+            CHECK (old.text (engine) == "V1");
+            old.render (1.2, tune, l2, r2);
+            CHECK (same (l, l2) && same (r, r2));
+        }
+        if (same (both[0], both[1])) std::printf ("FAIL %s: its two engines are the same\n", name.c_str()), ++failures;
+        // Let go (or struck, and left), a note that starts anywhere in a sub-block comes to an end, wherever its Data are.
+        for (const uint64_t at : { 0u, 7u, 33u })
+            for (const double data : { -1.0, 0.0, 1.0 })
+            {
+                Instance m;
+                on (m, 1.0);
+                if (data >= 0.0)
+                    for (int k = 1; k < 8; ++k) // (a decay of ten seconds is not one that is stuck)
+                        if (! (data > 0.0 && ((machine == 7 && k == 2) || (machine == 17 && (k == 3 || k == 4))))) m.setup ({ { dataNames[k], data } });
+                m.render (4.0, { { at, At::on, 48, 1.0 }, { 20000, At::off, 48 } }, l, r);
+                CHECK (finite (l) && peak (l) < 2.5);
+                if (peak (l, 3 * 48000) != 0.0) std::printf ("FAIL %s still sounds at %.1f\n", name.c_str(), data), ++failures;
+            }
+        // It plays out on the engine it was struck with; the next takes the new one.
+        {
+            Instance m, turned;
+            on (m, 1.0), on (turned, 1.0);
+            m.render (0.5, { { 0, At::on, 45, 1.0 }, { 12000, At::off, 45 } }, l, r);
+            turned.render (0.5, { { 0, At::on, 45, 1.0 }, { 700, At::param, 0, 0.0, engine }, { 12000, At::off, 45 } }, l2, r2);
+            CHECK (same (l, l2));
+        }
+        // The top of the keyboard, at every rate a host may ask for.
+        for (const double rate : { 8000.0, 22050.0, 48000.0, 768000.0 })
+            for (const double data : { -1.0, 1.0 })
+            {
+                Instance m (rate);
+                on (m, 1.0);
+                if (data >= 0.0)
+                    for (int k = 0; k < 8; ++k) m.setup ({ { dataNames[k], data } });
+                m.render (rate > 100000.0 ? 0.05 : 0.3, { { 0, At::on, 127, 1.0 }, { 900, At::on, 111, 1.0 }, { 1700, At::on, 12, 1.0 } }, l, r);
+                if (! finite (l) || peak (l) > 4.0) std::printf ("FAIL %s runs away at %.0f Hz\n", name.c_str(), rate), ++failures;
+            }
+        // The same at any block size, its Data, its ENGINE, the bend and the notes moving, at three rates.
+        for (const double rate : { 48000.0, 44100.0, 96000.0 })
+        {
+            std::vector<At> events;
+            for (uint64_t b = 0; b < 9; ++b)
+            {
+                const int key = (machine == 17 ? 34 : 45) + (int) (b * 5 % 24);
+                events.push_back ({ b * 4307 + b % 5, At::on, key, b % 2 ? 0.5 : 1.0 }), events.push_back ({ b * 4307 + 6011, At::off, key });
+            }
+            for (uint64_t k = 0; k < 48; ++k) events.push_back ({ 500 + k * 811, At::param, 0, (double) (k * 7 % 12) / 11.0, k % 9 < 8 ? dataNames[k % 9] : "Data I" });
+            events.push_back ({ 15013, At::param, 0, 0.0, engine }), events.push_back ({ 24011, At::param, 0, 1.0, engine });
+            std::vector<std::vector<float>> takes;
+            for (const uint32_t block : { 128u, 1u, 37u, 4096u })
+            {
+                Instance m (rate);
+                on (m, 1.0);
+                m.render (1.0, events, l, r, block);
+                CHECK (finite (l) && peak (l) > 0.03 && peak (l) < 2.5);
+                takes.push_back (l);
+            }
+            for (size_t k = 1; k < takes.size(); ++k)
+                if (! same (takes[k], takes[0])) std::printf ("FAIL %s plays differently at another block size\n", name.c_str()), ++failures;
+        }
+    }
+    // KIT: a slot's ENGINE is its own, RESO KICK's on K.
+    for (const auto& [slotMachine, engine] : { std::pair<double, const char*> { 7, " Data J" }, { 8, " Data J" }, { 9, " Data J" }, { 10, " Data J" }, { 11, " Data K" } })
+    {
+        Instance a, b;
+        for (Instance* m : { &a, &b }) m->setup ({ { "Machine", 8 } }), m->setup ({ { "Kit 1 Machine", slotMachine }, { "Kit 2 Machine", slotMachine } });
+        CHECK (a.text (std::string ("Kit 1") + engine) == "V2");
+        b.setup ({ { std::string ("Kit 1") + engine, 0.0 } });
+        for (const int key : { 37, 36 })
+        {
+            a.render (0.5, { { 0, At::on, key, 1.0 }, { 9000, At::off, key } }, l, r);
+            b.render (0.5, { { 0, At::on, key, 1.0 }, { 9000, At::off, key } }, l2, r2);
+            CHECK (same (l, l2) == (key == 37) && peak (l) > 0.05);
+        }
+    }
+
+    // PLUCK hears its own string only, whatever an earlier note left in the memory: struck, slid down twice, and TUNE and
+    // POSITION moved to where it has to look further back than it has played.
+    for (const int key : { 33, 55, 71, 78, 83, 90 })
+        for (const double rate : { 44100.0, 48000.0, 96000.0 })
+        {
+            Instance used (rate), fresh (rate);
+            for (Instance* m : { &used, &fresh })
+            {
+                m->setup ({ { "Machine", 13 } }), m->setup ({ { "Data E", 1.0 }, { "Data H", 1.0 } });
+                std::vector<At> before; // the same earlier notes (the pick's noise follows their count), all but silent on one
+                for (uint64_t k = 0; k < 16; ++k)
+                    before.push_back ({ k * 300, At::on, (int) (12 + k * 5), m == &used ? 1.0 : 0.01 }), before.push_back ({ 12000 + k, At::off, (int) (12 + k * 5) });
+                m->render (0.4, before, l, r);
+            }
+            for (Instance* m : { &used, &fresh }) m->plugin->reset (m->plugin), m->setup ({ { "Data A", 1.0 } });
+            const std::vector<At> tune { { 0, At::on, key, 1.0 }, { 700, At::param, 0, 0.6, "Data A" }, { 800, At::param, 0, 0.0, "Data A" }, { 9000, At::param, 0, 1.0, "Data A" },
+                                         { 12000, At::on, key + 5, 0.4 }, { 15000, At::param, 0, 0.0, "Data A" } };
+            used.render (0.5, tune, l, r), fresh.render (0.5, tune, l2, r2);
+            if (! same (l, l2)) std::printf ("FAIL PLUCK at %d plays what an earlier note left (%.0f Hz)\n", key, rate), ++failures;
+        }
+    // What moves while a note sounds leaves no step in it: PULSAR's FORMANT and pitch, RESO KICK's TONE across its top.
+    auto step = [&] (int machine, std::vector<std::pair<std::string, double>> data, const char* moved, double lo, double hi, bool moves) {
+        Instance m;
+        m.setup ({ { "Machine", (double) machine } }), m.setup (data);
+        std::vector<At> events { { 0, At::on, machine == 17 ? 36 : 33, 1.0 } };
+        for (uint64_t k = 1; k < 40; ++k)
+            if (moves) events.push_back ({ k * 480, At::param, 0, k % 2 ? lo : hi, moved });
+        m.render (0.4, events, l, r);
+        double most = 0.0;
+        for (size_t i = 481; i < l.size(); ++i) most = std::max (most, (double) std::fabs (l[i] - l[i - 1]));
+        return most;
+    };
+    const std::vector<std::pair<std::string, double>> bare { { "Data E", 0.0 }, { "Data B", 0.4 } }, open { { "Data H", 0.0 }, { "Data I", 1.0 } };
+    {
+        const double still = step (15, bare, "Data B", 0.38, 0.42, false), formant = step (15, bare, "Data B", 0.38, 0.42, true), pitch = step (15, bare, "Data A", 0.48, 0.52, true);
+        if (formant > 1.6 * still || pitch > 1.6 * still) std::printf ("FAIL PULSAR steps: still %.3f, FORMANT %.3f, TUNE %.3f\n", still, formant, pitch), ++failures;
+    }
+    {
+        const double still = step (17, open, "Data I", 0.9, 0.95, false), tone = step (17, open, "Data I", 0.85, 0.95, true);
+        if (tone > 2.0 * still) std::printf ("FAIL RESO KICK steps: still %.4f, TONE %.4f\n", still, tone), ++failures;
+    }
+    // ORGAN: two keys on one wheel are in step, a bend under the first or not, and PERC turned on under
+    // a held key waits for the next.
+    for (const bool bent : { false, true })
+    {
+        Instance m;
+        m.setup ({ { "Machine", 16 } }), m.setup ({ { "Data A", 1.0 }, { "Data B", 0.0 }, { "Data C", 1.0 }, { "Volume", 0.3 } });
+        std::vector<At> events { { 0, At::on, 60, 1.0 }, { 48000, At::on, 72, 1.0 } };
+        if (bent)
+            for (uint64_t k = 0; k < 30; ++k) events.push_back ({ 5001 + k * 477, At::midi, 0, 0, "", { 0xe0, 0, (uint8_t) (k == 29 ? 64 : 127) } });
+        m.render (2.0, events, l, r);
+        auto level = [&] (size_t from) { // of the wheel they share: C, 85 teeth to 104, 16 of them to a turn, 20 turns a second
+            const double w = 2.0 * 3.14159265358979323846 * (20.0 * 85.0 / 104.0 * 16.0) / 48000.0;
+            double re = 0.0, im = 0.0;
+            for (size_t i = 0; i < 24000; ++i) re += l[from + i] * std::cos (w * (double) i) * (0.5 - 0.5 * std::cos (2.0 * 3.14159265358979323846 * (double) i / 24000.0)), im += l[from + i] * std::sin (w * (double) i) * (0.5 - 0.5 * std::cos (2.0 * 3.14159265358979323846 * (double) i / 24000.0));
+            return std::sqrt (re * re + im * im);
+        };
+        const double times = level (60000) / level (22000);
+        if (std::fabs (times - 2.0) > 0.03) std::printf ("FAIL ORGAN's shared wheel is %.3f times as loud with two keys%s\n", times, bent ? ", after a bend" : ""), ++failures;
+    }
+    {
+        Instance plain, turned;
+        for (Instance* m : { &plain, &turned }) m->setup ({ { "Machine", 16 } }), m->plugin->reset (m->plugin);
+        plain.render (1.0, { { 0, At::on, 60, 1.0 } }, l, r);
+        turned.render (1.0, { { 0, At::on, 60, 1.0 }, { 20000, At::param, 0, 0.25, "Data I" } }, l2, r2);
+        CHECK (same (l, l2));
+    }
+    // A project from before any ENGINE, its unused Data I and J left anywhere by a host: the first engines, and RESO KICK's
+    // TONE and ACCENT as they were.
+    for (const int machine : { 0, 1, 7, 9, 13, 16, 17 })
+    {
+        Instance now, was, back;
+        std::vector<uint32_t> late { 35 };
+        for (uint32_t slot = 0; slot < 8; ++slot) late.push_back (100 + 16 * slot + 13);
+        for (Instance* m : { &now, &was }) m->setup ({ { "Machine", 8 }, { "Kit 1 Machine", 8 }, { "Kit 2 Machine", 11 } }), m->setup ({ { "Machine", (double) machine } });
+        for (Instance* m : { &now, &was }) m->setup ({ { "Data I", m == &was ? 0.7 : machine == 17 ? 0.7 : 0.0 }, { "Data J", m == &was ? 1.0 : machine == 17 ? 1.0 : 0.0 }, { "Data K", 0.0 } });
+        for (Instance* m : { &now, &was }) m->setup ({ { "Kit 1 Data J", m == &was ? 1.0 : 0.0 }, { "Kit 2 Data I", 0.4 }, { "Kit 2 Data J", 0.9 }, { "Kit 2 Data K", 0.0 } });
+        loadState (back, stateWithout (savedState (was), late));
+        for (const char* name : { "Data J", "Kit 1 Data J", "Kit 2 Data I", "Kit 2 Data J", "Kit 2 Data K" })
+            if (back.value (name) != now.value (name)) std::printf ("FAIL %s of an old project on machine %d: %.2f, not %.2f\n", name, machine, back.value (name), now.value (name)), ++failures;
+        CHECK (machine == 17 ? back.value ("Data I") == now.value ("Data I") : true);
+    }
+
+    // How far what is not the note's own harmonics lies under it, on a held 880 Hz key: V1's folding, and V2's.
+    auto folded = [&] (int machine, std::vector<std::pair<std::string, double>> data, double which) {
+        Instance m;
+        m.setup ({ { "Machine", (double) machine } }), m.setup (data), m.setup ({ { "Data J", which } });
+        m.render (0.6, { { 0, At::on, 81, 1.0 } }, l, r); // 880 Hz: the 22nd of 40 Hz
+        double in = 0.0, off = 0.0;
+        for (size_t k = 1; k < 450; ++k)
+        {
+            double re = 0.0, im = 0.0;
+            for (size_t i = 0; i < 1200; ++i)
+            {
+                const double w = 2.0 * 3.14159265358979323846 * (double) (k * i % 1200) / 1200.0;
+                re += l[14400 + i] * std::cos (w), im += l[14400 + i] * std::sin (w);
+            }
+            (k % 22 ? off : in) += re * re + im * im;
+        }
+        return 10.0 * std::log10 (off / in);
+    };
+    const struct { const char* what; int machine; std::vector<std::pair<std::string, double>> data; double under; } bright[] = {
+        { "TERRAIN's DUNE at full WARP", 9, { { "Data A", 0.6 }, { "Data F", 1.0 }, { "Data G", 0.0 }, { "Data H", 0.0 } }, -45.0 },
+        { "PHASEBEND's saw", 10, { { "Data A", 0.02 }, { "Data B", 0.5 }, { "Data C", 0.0 }, { "Data E", 0.0 }, { "Data F", 0.0 }, { "Data G", 0.0 }, { "Data H", 0.0 } }, -45.0 },
+        { "PULSAR's plain train", 15, { { "Data C", 0.0 }, { "Data F", 0.0 }, { "Data G", 0.0 } }, -30.0 },
+    };
+    for (const auto& b : bright)
+    {
+        const double v1 = folded (b.machine, b.data, 0.0), v2 = folded (b.machine, b.data, 1.0);
+        std::printf ("  %s, false tones on an 880 Hz key: V1 %.1f dB, V2 %.1f dB\n", b.what, v1, v2);
+        CHECK (v2 < b.under && v2 < v1 - 10.0);
+    }
+    // DRIVE runs at twice the rate on every second engine, so that it does not fold a bright note back either.
+    {
+        const std::vector<std::pair<std::string, double>> saw { { "Data A", 0.02 }, { "Data B", 0.5 }, { "Data C", 0.0 }, { "Data E", 0.0 }, { "Data F", 0.0 },
+                                                                { "Data G", 0.0 }, { "Data H", 0.0 }, { "Amp Drive", 1.0 } };
+        const double v1 = folded (10, saw, 0.0), v2 = folded (10, saw, 1.0);
+        std::printf ("  PHASEBEND's saw at full DRIVE, false tones on an 880 Hz key: V1 %.1f dB, V2 %.1f dB\n", v1, v2);
+        CHECK (v2 < -27.0 && v2 < v1 - 10.0); // (at the plain rate -18)
+    }
+    // How much of a note lies above the `above`th harmonic, in dB of the whole.
+    auto high = [&] (int machine, double velocity, int key, double above) {
+        Instance m;
+        m.setup ({ { "Machine", (double) machine } }), m.setup ({ { "LFO Depth", 0.0 } });
+        m.render (0.5, { { 0, At::on, key, velocity } }, l, r);
+        const double turn = 2.0 * 3.14159265358979323846 * 440.0 * std::exp2 ((key - 69) / 12.0) * above / 48000.0;
+        const double a = std::tan (0.5 * turn), g = 1.0 / (1.0 + a * (a + 1.4142135623731)), a1 = g, a2 = a * g; // a second-order high-pass there
+        double s1 = 0.0, s2 = 0.0, all = 0.0, over = 0.0;
+        for (const float x : l)
+        {
+            const double v = a1 * s1 + a2 * (x - s2), y = s2 + a * v;
+            s1 = 2.0 * v - s1, s2 = 2.0 * y - s2;
+            const double top = x - 1.4142135623731 * v - y;
+            all += x * x, over += top * top;
+        }
+        return 10.0 * std::log10 (over / all);
+    };
+    // A soft note is mellower, and not only quieter; ORGAN, whose keys are switches, and RAW TONE are the same.
+    for (const int machine : { 9, 10, 11, 12, 13, 14, 15 })
+    {
+        const double hard = high (machine, 1.0, 48, 20.0), soft = high (machine, 0.3, 48, 20.0);
+        if (soft > hard - 0.7) std::printf ("FAIL %s: struck softly %.1f dB of it is high, struck hard %.1f\n", machines[machine], soft, hard), ++failures;
+        ++checks;
+    }
+    CHECK (std::fabs (high (7, 1.0, 48, 4.0) - high (7, 0.3, 48, 4.0)) < 0.01);
+    // ORGAN's lowest wheels have an edge, the third harmonic, and the others are as plain as they were.
+    {
+        auto edge = [&] (int key) { // 16' alone, soft enough for the valve to leave it be
+            Instance m;
+            m.setup ({ { "Machine", 16 } });
+            for (int k = 0; k < 8; ++k) m.setup ({ { dataNames[k], k == 0 ? 1.0 : 0.0 } });
+            m.render (1.2, { { 0, At::on, key, 1.0 } }, l, r);
+            double level[2] {};
+            const double hz = 440.0 * std::exp2 ((key - 12 - 69) / 12.0);
+            for (int k = 0; k < 2; ++k)
+            {
+                double re = 0.0, im = 0.0;
+                for (size_t i = 0; i < 48000; ++i)
+                {
+                    const double w = 2.0 * 3.14159265358979323846 * hz * (k ? 3.0 : 1.0) * (double) i / 48000.0, window = 0.5 - 0.5 * std::cos (2.0 * 3.14159265358979323846 * (double) i / 48000.0);
+                    re += l[9600 + i] * std::cos (w) * window, im += l[9600 + i] * std::sin (w) * window;
+                }
+                level[k] = std::sqrt (re * re + im * im);
+            }
+            return 20.0 * std::log10 (level[1] / level[0]);
+        };
+        const double low = edge (36), mid = edge (60);
+        if (low < -21.0 || low > -15.0 || mid > -40.0) std::printf ("FAIL ORGAN's third harmonic: %.1f dB on a low key, %.1f on a middle one\n", low, mid), ++failures;
+        ++checks;
+    }
+    // ORGAN: PERC is the first key's alone, and the wheels turn whether or not a key is down.
+    {
+        Instance plain, perc;
+        for (Instance* m : { &plain, &perc }) m->setup ({ { "Machine", 16 } });
+        perc.setup ({ { "Data I", 0.25 } });
+        for (Instance* m : { &plain, &perc }) m->plugin->reset (m->plugin);
+        plain.render (1.5, { { 0, At::on, 60, 1.0 } }, l, r);
+        perc.render (1.5, { { 0, At::on, 60, 1.0 } }, l2, r2);
+        CHECK (! same (l, l2));
+        plain.render (0.5, { { 0, At::on, 64, 1.0 } }, l, r); // held 60: no percussion on 64
+        perc.render (0.5, { { 0, At::on, 64, 1.0 } }, l2, r2);
+        double worst = 0.0;
+        for (size_t i = 0; i < l.size(); ++i) worst = std::max (worst, (double) std::fabs (l[i] - l2[i]));
+        CHECK (worst < 1e-3); // (what is left of the first key's)
+    }
+}
+
+// What every second engine goes through on its way out (src/finish.h): the filter, DRIVE, the amp and the pan, all of it
+// moving, the same at any block size, and DRIVE turned on and off under a note leaves no step.
+void finishing()
+{
+    std::vector<float> l, r;
+    for (int machine = 0; machine < machineCount; ++machine)
+        for (const double which : { 0.5, 1.0 })
+        {
+            if (machine == 8 || (which == 0.5 && ! (machine >= 1 && machine <= 6))) continue; // (V2 is 1, MD and AR 0.5 and 1)
+            std::vector<At> events;
+            for (uint64_t b = 0; b < 8; ++b)
+                events.push_back ({ b * 5003 + b % 5, At::on, 40 + (int) (b * 5 % 24), b % 2 ? 0.5 : 1.0 }), events.push_back ({ b * 5003 + 4001, At::off, 40 + (int) (b * 5 % 24) });
+            static const char* const moved[] { "Amp Drive", "Filter Freq", "Filter Reso", "Amp Drive", "Filter Env", "Volume", "Amp Drive", "Filter Decay", "Amp Decay", "Filter Freq", "Filter Attack" };
+            for (uint64_t k = 0; k < 66; ++k)
+            {
+                const char* what = moved[k % 11];
+                const double to = (double) (k * 7 % 12) / 11.0;
+                events.push_back ({ 301 + k * 617, At::param, 0, std::strcmp (what, "Amp Drive") == 0 && k % 2 ? 0.0 : std::strcmp (what, "Filter Freq") == 0 && k % 4 == 1 ? 1.0 : to, what });
+            }
+            std::vector<float> first, firstRight;
+            for (const uint32_t block : { 128u, 1u, 37u, 4096u })
+            {
+                Instance m;
+                m.setup ({ { "Machine", (double) machine } }), m.setup ({ { machine == 17 ? "Data K" : "Data J", which }, { "Filter Freq", 0.6 }, { "Filter Env", 0.4 } });
+                m.render (0.95, events, l, r, block);
+                CHECK (finite (l) && peak (l) > 0.02 && peak (l) < 4.0);
+                if (block == 128u) first = l, firstRight = r;
+                else if (l != first || r != firstRight) std::printf ("FAIL %s, engine %.1f: the filter and DRIVE differ at block %u\n", machines[machine], which, block), ++failures;
+                ++checks;
+            }
+        }
+    // On a plain tone the third difference is next to nothing but where something steps.
+    auto steps = [&] (double drive, bool toggled) {
+        Instance m;
+        m.setup ({ { "Machine", 16 } }), m.setup ({ { "LFO Depth", 0.0 } });
+        std::vector<At> events { { 0, At::on, 60, 1.0 } };
+        if (toggled) events.push_back ({ 24003, At::param, 0, drive, "Amp Drive" }), events.push_back ({ 36011, At::param, 0, 0.0, "Amp Drive" });
+        else m.setup ({ { "Amp Drive", drive } });
+        m.render (1.0, events, l, r);
+        double most = 0.0;
+        for (size_t i = 20003; i < l.size(); ++i) most = std::max (most, (double) std::fabs (l[i] - 3.0f * l[i - 1] + 3.0f * l[i - 2] - l[i - 3]));
+        return most;
+    };
+    for (const double drive : { 0.02, 1.0 })
+    {
+        const double still = steps (drive, false), turned = steps (drive, true);
+        if (turned > still + 0.06) std::printf ("FAIL DRIVE to %.2f and back steps: %.4f, against %.4f held\n", drive, turned, still), ++failures;
+        ++checks;
+    }
+}
+
 // The drums on their three engines: V1, which older projects, the kits from before and a new drum play, and MD and AR
 // (src/drums.h).
 void drumEngines()
 {
     std::vector<float> l, r, l2, r2;
-    std::vector<uint32_t> engines { 34 }; // Data J: the machine's, then each slot's
-    for (uint32_t s = 0; s < 8; ++s) engines.push_back (100 + s * 16 + 12);
+    std::vector<uint32_t> engines { 33, 34, 35 }; // Data I to K: the machine's, then each slot's
+    for (uint32_t s = 0; s < 8; ++s)
+        for (uint32_t field = 11; field < 14; ++field) engines.push_back (100 + s * 16 + field);
     auto same = [] (const std::vector<float>& a, const std::vector<float>& b) { return a == b; };
     const std::pair<const char*, double> choices[] = { { "V1", 0.0 }, { "MD", 0.5 }, { "AR", 1.0 } };
     std::vector<At> pattern;
     for (int b = 0; b < 16; ++b) pattern.push_back ({ (uint64_t) b * 5003, At::on, 36 + b * 5 % 8, b % 3 ? 0.6 : 1.0 });
 
-    // A new KIT is on V1, and so is an older one, which has nothing in its slots' ENGINE. Each slot has its own, and
-    // keeps it through a save.
+    // A new KIT's drums are on V1 and its last pad, RAW TONE, on V2. An older one, which has nothing in its slots'
+    // ENGINE, is on V1 throughout. Each slot has its own, and keeps it through a save.
+    for (const bool older : { false, true })
     {
-        Instance first;
+        Instance first, m;
         first.setup ({ { "Machine", 8 } });
+        CHECK (first.text ("Kit 8 Data J") == "V2");
+        if (older) first.setup ({ { "Kit 8 Data J", 0.0 } });
         first.render (2.0, pattern, l, r);
-        for (const auto& state : { savedState (first), stateWithout (savedState (first), engines) })
-        {
-            Instance m;
-            m.setup ({ { "Kit 1 Data J", 1.0 } });
-            loadState (m, state);
-            m.render (2.0, pattern, l2, r2);
-            CHECK (same (l, l2) && same (r, r2));
-            for (int s = 1; s <= 7; ++s) CHECK (m.text ("Kit " + std::to_string (s) + " Data J") == "V1");
-        }
+        m.setup ({ { "Kit 1 Data J", 1.0 } });
+        loadState (m, older ? stateWithout (savedState (first), engines) : savedState (first));
+        m.render (2.0, pattern, l2, r2);
+        CHECK (same (l, l2) && same (r, r2));
+        for (int s = 1; s <= 8; ++s) CHECK (m.text ("Kit " + std::to_string (s) + " Data J") == (s == 8 && ! older ? "V2" : "V1"));
+    }
+    {
         Instance mixed, back;
         mixed.setup ({ { "Machine", 8 } });
         mixed.setup ({ { "Kit 1 Data J", 1.0 }, { "Kit 2 Data J", 0.5 } });
@@ -1199,8 +1552,8 @@ void barrage (const char* out)
         OutEvents events;
         m.setup ({ { "Machine", (double) machine } }, &events);
         int told = 0;
-        for (const auto& [id, value] : events.values) told += (id >= 1 && id <= 8) || id == 33 || id == 34;
-        CHECK (told == 10); // a new machine: Data A-J take its defaults, the host told
+        for (const auto& [id, value] : events.values) told += (id >= 1 && id <= 8) || (id >= 33 && id <= 35);
+        CHECK (told == 11); // a new machine: Data A-K take its defaults, the host told
         const int key = machine == 17 ? 36 : 57;
         m.render (1.5, { { 0, At::on, key, 1.0 }, { 36000, At::off, key } }, l, r);
         if (! finite (l) || peak (l) < 0.05 || peak (l) > 2.0)
@@ -1286,7 +1639,7 @@ void barrage (const char* out)
         m.setup ({ { "Kit 1 Machine", 11 }, { "Kit 5 Machine", 7 }, { "Kit 6 Machine", 8 }, { "Kit 7 Machine", 9 }, { "Kit 8 Machine", 10 } }, &told);
         int data = 0;
         for (const auto& [id, value] : told.values) data += dataOf (id) >= 0;
-        CHECK (data == 50);
+        CHECK (data == 55);
         CHECK (m.text ("Kit 1 Machine") == "RESO KICK" && m.text ("Kit 1 Data I").back() == 'k');
         for (int k : { 36, 40, 41, 42, 43 })
         {
@@ -1498,11 +1851,11 @@ void hostCopies()
 void refusedReports()
 {
     std::vector<float> l, r;
-    // The ten Data rows `prefix` (a KIT slot's, or none) names: each told exactly once, as it is now, unrecorded, at
+    // The eleven Data rows `prefix` (a KIT slot's, or none) names: each told exactly once, as it is now, unrecorded, at
     // `frame` (a block's last, after its own events; a flush's 0).
     const auto toldOnce = [] (Instance& m, const OutEvents& out, const std::string& prefix, uint32_t frame) {
-        CHECK (out.values.size() == 10);
-        for (char k = 'A'; k <= 'J'; ++k)
+        CHECK (out.values.size() == 11);
+        for (char k = 'A'; k <= 'K'; ++k)
         {
             const std::string name = prefix + "Data " + k;
             int seen = 0;
@@ -1555,7 +1908,7 @@ void refusedReports()
         toldOnce (m, out, "", 0);
         const int asked = flushRequests;
         m.params->flush (m.plugin, &none.in, &out.out);
-        CHECK (out.values.size() == 10 && flushRequests == asked);
+        CHECK (out.values.size() == 11 && flushRequests == asked);
         CHECK (m.plugin->activate (m.plugin, m.rate, 1, 4096));
         CHECK (m.plugin->start_processing (m.plugin));
     }
@@ -1845,7 +2198,7 @@ void kitAndStates()
         } };
         CHECK (m.state->load (m.plugin, &is));
     };
-    const char* const data[] = { "Data A", "Data B", "Data C", "Data D", "Data E", "Data F", "Data G", "Data H", "Data I", "Data J" };
+    const char* const data[] = { "Data A", "Data B", "Data C", "Data D", "Data E", "Data F", "Data G", "Data H", "Data I", "Data J", "Data K" };
     Instance fm, bd;
     bd.setup ({ { "Machine", 1 } });
     auto same = [&] (Instance& m, Instance& as) {
@@ -2073,15 +2426,16 @@ void repeatedKeys()
     for (int machine : { 16, 0 }) // ORGAN, FM TONE
     {
         const int key = 57;
+        const size_t last = 48000;
         {
             Instance m;
             m.setup ({ { "Machine", (double) machine } });
-            m.render (1.5, { { 0, At::on, key, 1.0 } }, alone, r);
+            m.render (2.5, { { last, At::on, key, 1.0 } }, alone, r); // when the third is, since ORGAN's wheels turn all the time
+            alone.erase (alone.begin(), alone.begin() + (long) last);
         }
         Instance m;
         m.setup ({ { "Machine", (double) machine } });
-        // Three ons, the last on the 32-frame grid where the lone note started (the middle one off it, out of phase).
-        const size_t last = 48000;
+        // Three ons, the last on the 32-frame grid where the lone note starts (the middle one off it, out of phase).
         m.render (2.5, { { 0, At::on, key, 1.0 }, { 17150, At::on, key, 1.0 }, { last, At::on, key, 1.0 } }, l, r);
         // Once RELEASE (250 ms) has taken the older two away, the last one sounds alone: the lone note, sample for sample.
         double off = 0.0;
@@ -2807,6 +3161,8 @@ int main (int argc, char** argv)
     fmTone (argv[2]);
     fmEngines();
     drumEngines();
+    toneEngines();
+    finishing();
     drums (argv[2]);
     kit (argv[2]);
     padMap (argv[1]);

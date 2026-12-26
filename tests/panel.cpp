@@ -84,7 +84,7 @@ int main (int argc, char** argv)
         for (int k = 0; k < 6; ++k) assert (paramIndex (bank.param_ids[k]) >= 0), ids.insert (bank.param_ids[k]);
         assert (bank.param_ids[6] == CLAP_INVALID_ID && bank.param_ids[7] == CLAP_INVALID_ID);
     }
-    assert (ids.size() == 139 && !remote->get (p, remote->count (p), &bank));
+    assert (ids.size() == 148 && !remote->get (p, remote->count (p), &bank));
     const clap_output_events out {nullptr, accept};
     const clap_input_events empty {nullptr, [] (const clap_input_events*) { return 0u; },
                                     [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return nullptr; }};
@@ -176,6 +176,18 @@ int main (int argc, char** argv)
         host (kitId (0, ParamId::kitMachine), slotIndexOf (efm));
         frame();
         for (double engine : {0., .5, 1., 0.}) host (kitDataId (0, 9), engine), frame();
+        // ENGINE is the last row of every other machine, wherever the ones before it end: its bank is the second.
+        for (int machine : {(int) cp, (int) cycb, (int) gnd, (int) terrain, (int) organ, (int) kick})
+        {
+            host (ParamId::machine, machine);
+            frame();
+            tap (260, 20);
+            assert (page == 1);
+            frame();
+            for (double engine : {0., 1., 0.}) host (dataId (engineOf ((uint8_t) machine)), engine), frame();
+            tap (260, 20);
+            assert (page == 0);
+        }
         assert (presets->from_location (p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "default"));
         frame();
         marks = 0;
@@ -291,7 +303,7 @@ int main (int argc, char** argv)
     frame ("slots");
     tap (720, 215);
     flush();
-    assert (value (kitId (3, ParamId::kitMachine)) == 11 && reports.size() == 11);
+    assert (value (kitId (3, ParamId::kitMachine)) == 11 && reports.size() == 12);
     padsNamed (1);
     frame ("slot-kick");
     tap (385, 20);
@@ -474,5 +486,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 139 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 148 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

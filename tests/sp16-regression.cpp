@@ -36,7 +36,7 @@ void phaseSteps ()
             }
 }
 
-uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine)
+uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine, int otherEngine)
 {
     using namespace machine;
     const uint32_t saved = fpscr ();
@@ -59,6 +59,8 @@ uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine)
                     e.param (id::dataJ, fmEngine);
                     if (fmEngine == 0) e.param (id::dataC, ratioDef (2.0f)); // RATIO A's default when these hashes were made
                 }
+                else if (kind != kit)
+                    e.param (id::dataJ, otherEngine);
                 e.param (id::ampAttack, .26);
                 e.param (id::ampDrive, .31);
                 e.param (id::filterFreq, 1);
@@ -67,7 +69,10 @@ uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine)
                 e.param (id::filterType, 0);
                 if (kind == kit)
                     for (unsigned j = 0; j < kitSlots; ++j)
+                    {
                         e.param (kitId (j, id::kitMachine), slotIndexOf (j % 2 ? pluck : modal));
+                        e.param (kitId (j, id::kitDataJ), otherEngine);
+                    }
             }
             // Isolate volume and cutoff from the other shared parameters across changes of rounding.
             if (i == 1 || i == 3) e.param (id::volume, .63, 1);
@@ -114,23 +119,26 @@ int main (int argc, char** argv)
     assert (argc == 2);
     phaseSteps ();
     Client c (argv[1]);
-    // Reuse the same instance across rates. The first four hashes come from the released SP-16 0.2.1-sp16.4 CLAP: FM
-    // TONE's V1 must keep them. The others are V2's, from 0.2.5-sp16.1.
-    const uint64_t expected[] = {0xb0a2f168a4a81f79ULL, 0x9f194b57dcd08c73ULL, 0x03524bbb2478b63dULL, 0x84b29e0263ae13f5ULL,
-                                 0xbd979c462bb88de9ULL, 0x88481c42ee55a6a9ULL, 0xc5fa3d46f040ca2bULL, 0x2081d5dbb3fccdf7ULL};
-    int index = 0, wrong = 0;
-    for (int engine : {0, 1})
+    // Reuse the same instance across rates. The first four hashes come from the released SP-16 0.2.1-sp16.4 CLAP: every V1
+    // must keep them. Then FM TONE's V2, and the other machines' too, both from 0.2.7-sp16.1.
+    static const struct { int fm, others; uint64_t hash[4]; } expected[] = {
+        { 0, 0, { 0xb0a2f168a4a81f79ULL, 0x9f194b57dcd08c73ULL, 0x03524bbb2478b63dULL, 0x84b29e0263ae13f5ULL } },
+        { 1, 0, { 0x3f902ef4ed9c7ed1ULL, 0x91bc00a0ff18a99bULL, 0x53610d266f8d63afULL, 0x33d02efc037d04e5ULL } },
+        { 1, 1, { 0x93df3c45ea4e1561ULL, 0xed1069aa2c1942b5ULL, 0xb46e4e1424fb7853ULL, 0x6e2934ae56214369ULL } } };
+    int wrong = 0;
+    for (const auto& run : expected)
+    {
+        int index = 0;
         for (unsigned rate : {44100u, 96000u})
             for (bool change : {false, true})
             {
-                const auto hash = exercise (c, rate, change, engine);
-                if (hash != expected[index++])
-                {
-                    std::fprintf (stderr, "ARM voice regression at %u Hz, rounding changes %d, FM TONE V%d: %016llx\n", rate, change,
-                                  engine + 1, (unsigned long long) hash);
-                    ++wrong;
-                }
+                const auto hash = exercise (c, rate, change, run.fm, run.others);
+                if (hash == run.hash[index++]) continue;
+                std::fprintf (stderr, "ARM voice regression at %u Hz, rounding changes %d, FM TONE V%d, the others V%d: %016llx\n", rate,
+                              change, run.fm + 1, run.others + 1, (unsigned long long) hash);
+                ++wrong;
             }
+    }
     if (wrong != 0) return 1;
     std::puts ("PASS: ARM phase conversion, voice reuse, automation, rounding and rate changes");
 }
