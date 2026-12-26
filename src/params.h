@@ -16,9 +16,9 @@
 
 #ifndef MACHINE_VERSION
 #if MACHINE_SP16
-#define MACHINE_VERSION "0.2.5-sp16.1"
+#define MACHINE_VERSION "0.2.6-sp16.1"
 #else
-#define MACHINE_VERSION "0.2.5"
+#define MACHINE_VERSION "0.2.6"
 #endif
 #endif
 
@@ -96,6 +96,7 @@ inline const char* const cycbModes[] = { "CY", "CB" };
 inline const char* const gndSources[] = { "SINE", "NOISE", "IMPULSE" };
 inline const char* const surfaces[] = { "RIPPLE", "SADDLE", "LATTICE", "DUNE", "KNOT", "CRATER" };
 inline const char* const fmEngines[] = { "V1", "V2" };
+inline const char* const drumEngines[] = { "V1", "MD", "AR" };
 inline const char* const masks[] = { "ALL", "1/2", "2/3", "3/4", "5/8", "RND 50", "RND 25", "EUCLID" };
 constexpr float countDef (int value, int lo, int hi) { return (float) (value - lo) / (float) (hi - lo); }
 
@@ -144,7 +145,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "CLICK", Unit::unit, 0, 1, Curve::linear, 0.35f, 0, nullptr },
       { "DRIVE", Unit::unit, 0, 1, Curve::linear, 0.2f, 0, nullptr },
       { "FM", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
-      { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
+      { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 0.0f, 3, drumEngines } },
     { // SD: two tuned partials and filtered noise
       { "TUNE", Unit::hz, 90, 450, Curve::exp, 0.4f, 0, nullptr },
       { "TONE DEC", Unit::seconds, 0, 0, Curve::linear, 0.52f, 0, nullptr },
@@ -153,7 +155,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "BODY", Unit::unit, 0, 1, Curve::linear, 0.6f, 0, nullptr },
       { "FILTER", Unit::hz, 600, 9000, Curve::exp, 0.5f, 0, nullptr },
       { "DRIVE", Unit::unit, 0, 1, Curve::linear, 0.15f, 0, nullptr },
-      none },
+      none,
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 0.0f, 3, drumEngines } },
     { // CP: bursts of band-passed noise, then a tail
       { "BURSTS", Unit::count, 1, 8, Curve::linear, 3.0f / 7.0f, 8, nullptr },
       { "SPREAD", Unit::seconds, 0, 0, Curve::linear, 0.3f, 0, nullptr },
@@ -161,7 +164,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "TONE", Unit::hz, 500, 5000, Curve::exp, 0.45f, 0, nullptr },
       { "FILTER", Unit::unit, 0, 1, Curve::linear, 0.35f, 0, nullptr },
       { "ROOM", Unit::unit, 0, 1, Curve::linear, 0.3f, 0, nullptr },
-      none, none },
+      none, none,
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 0.0f, 3, drumEngines } },
     { // HH: six square waves at metallic ratios and noise, high-passed
       { "MODE", Unit::choice, 0, 1, Curve::linear, 0.0f, 2, hhModes },
       { "TONE", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr },
@@ -169,14 +173,16 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "FILTER", Unit::hz, 2000, 14000, Curve::exp, 0.4f, 0, nullptr },
       { "METAL", Unit::unit, 0, 1, Curve::linear, 0.7f, 0, nullptr },
       { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.3f, 0, nullptr },
-      none, none },
+      none, none,
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 0.0f, 3, drumEngines } },
     { // CY/CB: a cymbal's metal or a cowbell's two tones
       { "MODE", Unit::choice, 0, 1, Curve::linear, 0.0f, 2, cycbModes },
       { "TONE", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "DECAY", Unit::unit, 0, 1, Curve::linear, 0.55f, 0, nullptr },
       { "RING", Unit::unit, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "FILTER", Unit::hz, 1000, 12000, Curve::exp, 0.5f, 0, nullptr },
-      none, none, none },
+      none, none, none,
+      none, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 0.0f, 3, drumEngines } },
     { // EFM DRUM: two-operator FM percussion
       { "PITCH", Unit::hz, 30, 2000, Curve::exp, 0.35f, 0, nullptr },
       { "RATIO", Unit::ratio, 0, 0, Curve::linear, ratioDef (1.5f), ratioCount, nullptr },
@@ -185,7 +191,8 @@ inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
       { "I DECAY", Unit::seconds, 0, 0, Curve::linear, 0.45f, 0, nullptr },
       { "A DECAY", Unit::seconds, 0, 0, Curve::linear, 0.62f, 0, nullptr },
       { "SWEEP", Unit::octaves, 0, 5, Curve::linear, 0.3f, 0, nullptr },
-      { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
+      { "NOISE", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
+      { "FDBK", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr }, { "ENGINE", Unit::choice, 0, 0, Curve::linear, 0.0f, 3, drumEngines } },
     { // GND: the plain sources
       { "SOURCE", Unit::choice, 0, 2, Curve::linear, 0.0f, 3, gndSources },
       { "PITCH", Unit::hz, 20, 5000, Curve::exp, 0.3f, 0, nullptr },

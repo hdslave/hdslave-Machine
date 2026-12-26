@@ -166,6 +166,49 @@ std::vector<Scenario> scenarios()
                     if (std::none_of (s.values.begin(), s.values.end(), [&] (const auto& has) { return has.first == v.first; })) s.values.push_back (v);
                 list.push_back (s);
             }
+    // The drums on MD and AR: machine-1 to 6, kit-groove and the open hat and cowbell on each, every one of a drum's Data
+    // moving under its hits, and the kits made for them. Without a prefix they are V1's, as in every project before 0.2.6.
+    const std::vector<Scenario> so = list;
+    for (const auto& [prefix, engine] : { std::pair<const char*, double> { "md-", 0.5 }, { "ar-", 1.0 } })
+    {
+        for (const Scenario& was : so)
+        {
+            Scenario s = was;
+            s.name = prefix + s.name;
+            const bool drum = was.name.rfind ("machine-", 0) == 0 && was.name.size() == 9 && was.name[8] >= '1' && was.name[8] <= '6';
+            if (was.name == "kit-groove")
+                for (int slot = 1; slot <= 7; ++slot) s.values.push_back ({ "Kit " + std::to_string (slot) + " Data J", engine });
+            else if (drum) s.values.push_back ({ "Data J", engine });
+            else continue;
+            list.push_back (s);
+            if (drum && (was.name[8] == '4' || was.name[8] == '5'))
+            {
+                s.name += "-open";
+                s.values.push_back ({ "Data A", 1.0 });
+                list.push_back (s);
+            }
+        }
+        for (int m = 1; m <= 6; ++m)
+        {
+            Scenario s;
+            s.name = std::string (prefix) + "moving-" + std::to_string (m);
+            s.values = { { "Machine", (double) m }, { "Data J", engine } };
+            s.events = beats (60, 5003, 14);
+            const char* const data[] = { "Data A", "Data B", "Data C", "Data D", "Data E", "Data F", "Data G", "Data H", "Data I" };
+            for (uint64_t k = 0; k < 45; ++k) s.events.push_back ({ 1000 + k * 1511, Event::param, data[k % 9], (double) (k * 7 % 12) / 11.0 });
+            std::stable_sort (s.events.begin(), s.events.end(), [] (const Event& a, const Event& b) { return a.frame < b.frame; });
+            s.seconds = 2.0;
+            list.push_back (s);
+        }
+    }
+    for (const char* key : { "kit-chrome", "kit-ember" })
+    {
+        Scenario s;
+        s.name = s.preset = key;
+        for (int b = 0; b < 24; ++b) s.events.push_back ({ (uint64_t) b * 4001, Event::noteOn, "", (double) (36 + b * 5 % 8) });
+        s.seconds = 3.0;
+        list.push_back (s);
+    }
     return list;
 }
 } // namespace

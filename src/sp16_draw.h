@@ -15,12 +15,12 @@ const char* dataName (int voice, unsigned index)
     // Same order as dataSpec(). Slot rows use their own voice's labels.
     static constexpr const char* data[][dataCount] = {
         {"Algorithm", "Ratio C", "Ratio A", "Ratio B1", "Harmonics", "Detune", "Feedback", "Mix", "Ratio B2", "Engine"},
-        {"Tune", "Decay", "Sweep", "Sweep time", "Click", "Drive", "FM", "Noise"},
-        {"Tune", "Tone decay", "Noise decay", "Snappy", "Body", "Filter", "Drive"},
-        {"Bursts", "Spread", "Decay", "Tone", "Filter", "Room"},
-        {"Mode", "Tone", "Decay", "Filter", "Metal", "Noise"},
-        {"Mode", "Tone", "Decay", "Ring", "Filter"},
-        {"Pitch", "Ratio", "Index", "Pitch decay", "Index decay", "Amp decay", "Sweep", "Noise"},
+        {"Tune", "Decay", "Sweep", "Sweep time", "Click", "Drive", "FM", "Noise", nullptr, "Engine"},
+        {"Tune", "Tone decay", "Noise decay", "Snappy", "Body", "Filter", "Drive", nullptr, nullptr, "Engine"},
+        {"Bursts", "Spread", "Decay", "Tone", "Filter", "Room", nullptr, nullptr, nullptr, "Engine"},
+        {"Mode", "Tone", "Decay", "Filter", "Metal", "Noise", nullptr, nullptr, nullptr, "Engine"},
+        {"Mode", "Tone", "Decay", "Ring", "Filter", nullptr, nullptr, nullptr, nullptr, "Engine"},
+        {"Pitch", "Ratio", "Index", "Pitch decay", "Index decay", "Amp decay", "Sweep", "Noise", "Feedback", "Engine"},
         {"Source", "Pitch", "Decay", "Sweep"},
         {},
         {"Surface", "X position", "Y position", "Width", "Height", "Warp", "Spin", "Drift"},

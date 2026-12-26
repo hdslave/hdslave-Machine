@@ -12,7 +12,8 @@ extern "C" __attribute__ ((noinline, used)) void bench_end ()
 int main (int argc, char** argv)
 {
     assert (argc == 3);
-    const int mode = atoi (argv[2]);
+    // 101-108 and 201-208 are 1-8 with the drums on MD and on AR.
+    const int number = atoi (argv[2]), engine = number / 100, mode = number % 100;
     // 0-17 are machine indices, 18 is idle, 19 is FM Keys. 20-33 cover busy
     // chords, automation and clock. 40-55 and 70-85 split ORGAN and FM respectively.
     const bool organ = mode >= 40 && mode < 60;
@@ -53,6 +54,9 @@ int main (int argc, char** argv)
         if (!b)
         {
             if (kind) e.param (id::machine, kind);
+            if (engine && kind != machine::kit) e.param (id::dataJ, engine * .5);
+            if (engine && kind == machine::kit)
+                for (uint32_t slot = 0; slot < machine::kitSlots; slot++) e.param (machine::kitDataId (slot, 9), engine * .5);
             if (busy)
             {
                 e.param (id::dataA, 0);
@@ -124,7 +128,7 @@ int main (int argc, char** argv)
 #endif
         a.check ();
     }
-    printf ("result mode=%d hash=%016llx peak=%.8f redraws=%u\n", mode, (unsigned long long)a.hash, a.peak, redraws);
+    printf ("result mode=%d hash=%016llx peak=%.8f redraws=%u\n", number, (unsigned long long)a.hash, a.peak, redraws);
     p->stop_processing (p);
     p->deactivate (p);
 }

@@ -650,46 +650,54 @@ void fmTone (const char* out)
     writeWav ((std::string (out) + "/demo-fm-keys.wav").c_str(), l, r, 48000);
 }
 
+// A project's state, saved and loaded.
+struct Bytes { std::vector<uint8_t> data; size_t at = 0; };
+
+std::vector<uint8_t> savedState (Instance& m)
+{
+    Bytes b;
+    clap_ostream os { &b, [] (const clap_ostream* s, const void* d, uint64_t n) -> int64_t {
+        auto* v = &static_cast<Bytes*> (s->ctx)->data;
+        v->insert (v->end(), (const uint8_t*) d, (const uint8_t*) d + n);
+        return (int64_t) n;
+    } };
+    CHECK (m.state->save (m.plugin, &os));
+    return b.data;
+}
+
+void loadState (Instance& m, const std::vector<uint8_t>& data)
+{
+    Bytes b { data };
+    clap_istream is { &b, [] (const clap_istream* s, void* d, uint64_t n) -> int64_t {
+        auto* r = static_cast<Bytes*> (s->ctx);
+        const uint64_t take = std::min<uint64_t> (r->data.size() - r->at, n);
+        std::memcpy (d, r->data.data() + r->at, take);
+        r->at += take;
+        return (int64_t) take;
+    } };
+    CHECK (m.state->load (m.plugin, &is));
+}
+
+// A state without some parameters' pairs, as a version that did not have them (or did not use them: 0) saved it.
+std::vector<uint8_t> stateWithout (const std::vector<uint8_t>& from, const std::vector<uint32_t>& ids)
+{
+    std::vector<uint8_t> to (from.begin(), from.begin() + 12);
+    uint32_t count = 0;
+    for (size_t at = 12; at + 8 <= from.size(); at += 8)
+    {
+        uint32_t id;
+        std::memcpy (&id, from.data() + at, 4);
+        if (std::find (ids.begin(), ids.end(), id) != ids.end()) continue;
+        to.insert (to.end(), from.begin() + (long) at, from.begin() + (long) at + 8);
+        ++count;
+    }
+    std::memcpy (to.data() + 8, &count, 4);
+    return to;
+}
+
 // FM TONE's second engine (src/fm.h), and the first, which older projects keep.
 void fmEngines()
 {
-    struct Bytes { std::vector<uint8_t> data; size_t at = 0; };
-    auto save = [] (Instance& m) {
-        Bytes b;
-        clap_ostream os { &b, [] (const clap_ostream* s, const void* d, uint64_t n) -> int64_t {
-            auto* v = &static_cast<Bytes*> (s->ctx)->data;
-            v->insert (v->end(), (const uint8_t*) d, (const uint8_t*) d + n);
-            return (int64_t) n;
-        } };
-        CHECK (m.state->save (m.plugin, &os));
-        return b.data;
-    };
-    auto load = [] (Instance& m, const std::vector<uint8_t>& data) {
-        Bytes b { data };
-        clap_istream is { &b, [] (const clap_istream* s, void* d, uint64_t n) -> int64_t {
-            auto* r = static_cast<Bytes*> (s->ctx);
-            const uint64_t take = std::min<uint64_t> (r->data.size() - r->at, n);
-            std::memcpy (d, r->data.data() + r->at, take);
-            r->at += take;
-            return (int64_t) take;
-        } };
-        CHECK (m.state->load (m.plugin, &is));
-    };
-    // A state without some parameters' pairs, as a version that did not have them (or did not use them: 0) saved it.
-    auto without = [] (const std::vector<uint8_t>& from, std::initializer_list<uint32_t> ids) {
-        std::vector<uint8_t> to (from.begin(), from.begin() + 12);
-        uint32_t count = 0;
-        for (size_t at = 12; at + 8 <= from.size(); at += 8)
-        {
-            uint32_t id;
-            std::memcpy (&id, from.data() + at, 4);
-            if (std::find (ids.begin(), ids.end(), id) != ids.end()) continue;
-            to.insert (to.end(), from.begin() + (long) at, from.begin() + (long) at + 8);
-            ++count;
-        }
-        std::memcpy (to.data() + 8, &count, 4);
-        return to;
-    };
     std::vector<float> l, r, l2, r2;
     const std::vector<At> notes { { 0, At::on, 45, 1.0 }, { 3000, At::on, 57, 0.7 }, { 3000, At::on, 64, 0.7 }, { 30000, At::off, 45 }, { 30000, At::off, 57 } };
     const std::vector<std::pair<std::string, double>> patch { { "Data A", 3.0 / 7.0 }, { "Data C", 7.0 / 22.0 }, { "Data D", 9.0 / 22.0 }, { "Data E", 0.7 },
@@ -700,20 +708,20 @@ void fmEngines()
     Instance first;
     first.setup (patch);
     first.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 } });
-    const std::vector<uint8_t> old = save (first);
+    const std::vector<uint8_t> old = savedState (first);
     first.render (1.0, notes, l, r);
     CHECK (finite (l) && peak (l) > 0.1);
-    for (const auto& state : { old, without (old, { 33, 34 }) })
+    for (const auto& state : { old, stateWithout (old, { 33, 34 }) })
     {
         Instance m;
         CHECK (m.text ("Data J") == "V2"); // a new one's
-        load (m, state);
+        loadState (m, state);
         CHECK (m.text ("Data J") == "V1" && m.value ("Data I") == m.value ("Data D"));
         m.render (1.0, notes, l2, r2);
         CHECK (l == l2 && r == r2);
-        const std::vector<uint8_t> again = save (m); // and stays there through another save
+        const std::vector<uint8_t> again = savedState (m); // and stays there through another save
         Instance back;
-        load (back, again);
+        loadState (back, again);
         CHECK (back.text ("Data J") == "V1" && back.value ("Data I") == m.value ("Data I"));
         m.setup ({ { "Data J", 1.0 } });
         m.render (1.0, { { 47000, At::choke, 64 } }, l2, r2);
@@ -724,11 +732,11 @@ void fmEngines()
     {
         Instance m, back;
         m.setup ({ { "Data I", 0.0 } });
-        load (back, save (m));
+        loadState (back, savedState (m));
         CHECK (back.text ("Data J") == "V2" && back.text ("Data I") == "0.25");
         m.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 }, { "Machine", 8 } }); // KIT entered from it, on the first engine
         Instance kit;
-        load (kit, save (m));
+        loadState (kit, savedState (m));
         kit.setup ({ { "Machine", 0 } });
         CHECK (kit.text ("Data J") == "V1" && kit.value ("Data I") == kit.value ("Data D"));
     }
@@ -841,6 +849,220 @@ void fmEngines()
         }
         for (size_t k = 1; k < takes.size(); ++k)
             if (takes[k] != takes[0]) std::printf ("FAIL algorithm %d plays differently at another block size\n", a + 1), ++failures;
+    }
+}
+
+// The drums on their three engines: V1, which older projects, the kits from before and a new drum play, and MD and AR
+// (src/drums.h).
+void drumEngines()
+{
+    std::vector<float> l, r, l2, r2;
+    std::vector<uint32_t> engines { 34 }; // Data J: the machine's, then each slot's
+    for (uint32_t s = 0; s < 8; ++s) engines.push_back (100 + s * 16 + 12);
+    auto same = [] (const std::vector<float>& a, const std::vector<float>& b) { return a == b; };
+    const std::pair<const char*, double> choices[] = { { "V1", 0.0 }, { "MD", 0.5 }, { "AR", 1.0 } };
+    std::vector<At> pattern;
+    for (int b = 0; b < 16; ++b) pattern.push_back ({ (uint64_t) b * 5003, At::on, 36 + b * 5 % 8, b % 3 ? 0.6 : 1.0 });
+
+    // A new KIT is on V1, and so is an older one, which has nothing in its slots' ENGINE. Each slot has its own, and
+    // keeps it through a save.
+    {
+        Instance first;
+        first.setup ({ { "Machine", 8 } });
+        first.render (2.0, pattern, l, r);
+        for (const auto& state : { savedState (first), stateWithout (savedState (first), engines) })
+        {
+            Instance m;
+            m.setup ({ { "Kit 1 Data J", 1.0 } });
+            loadState (m, state);
+            m.render (2.0, pattern, l2, r2);
+            CHECK (same (l, l2) && same (r, r2));
+            for (int s = 1; s <= 7; ++s) CHECK (m.text ("Kit " + std::to_string (s) + " Data J") == "V1");
+        }
+        Instance mixed, back;
+        mixed.setup ({ { "Machine", 8 } });
+        mixed.setup ({ { "Kit 1 Data J", 1.0 }, { "Kit 2 Data J", 0.5 } });
+        loadState (back, savedState (mixed));
+        CHECK (back.text ("Kit 1 Data J") == "AR" && back.text ("Kit 2 Data J") == "MD" && back.text ("Kit 3 Data J") == "V1");
+        // A slot's ENGINE is that slot's alone.
+        for (int key = 36; key < 44; ++key)
+        {
+            Instance a, b;
+            a.setup ({ { "Machine", 8 } }), b.setup ({ { "Machine", 8 } });
+            b.setup ({ { "Kit 1 Data J", 1.0 }, { "Kit 2 Data J", 0.5 } });
+            a.render (0.5, { { 0, At::on, key, 1.0 } }, l, r);
+            b.render (0.5, { { 0, At::on, key, 1.0 } }, l2, r2);
+            CHECK (same (l, l2) == (key >= 38));
+        }
+    }
+    // The presets from before are on V1; the two new kits all on one of the others.
+    {
+        Instance m;
+        for (const char* key : { "kick", "long-kick", "snare", "clap", "closed-hat", "open-hat", "cymbal", "cowbell", "fm-tom" })
+            CHECK (m.loadPreset (key) && m.text ("Data J") == "V1");
+        for (const auto& [key, engine] : { std::pair<const char*, const char*> { "kit", "V1" }, { "kit-explorer", "V1" }, { "kit-low-wire", "V1" },
+                                           { "kit-chrome", "MD" }, { "kit-ember", "AR" } })
+        {
+            CHECK (m.loadPreset (key));
+            for (int s = 2; s <= 4; ++s) CHECK (m.text ("Kit " + std::to_string (s) + " Data J") == engine);
+            m.render (2.0, pattern, l, r);
+            CHECK (finite (l) && peak (l) > 0.2 && peak (l) < 1.5);
+        }
+    }
+    for (int machine = 1; machine <= 6; ++machine)
+    {
+        const std::vector<std::pair<std::string, double>> kind { { "Machine", (double) machine } };
+        const std::string name = machines[machine];
+        auto on = [&] (Instance& m, double engine) { m.setup (kind), m.setup ({ { "Data J", engine } }); };
+        // A new one is on V1; the three are three sounds; an older project (no Data I or J) opens on V1.
+        std::vector<std::vector<float>> three;
+        for (const auto& [text, engine] : choices)
+        {
+            Instance m, back;
+            m.setup (kind);
+            CHECK (m.text ("Data J") == "V1");
+            m.setup ({ { "Data J", engine } });
+            CHECK (m.text ("Data J") == text);
+            m.render (1.0, pattern, l, r);
+            three.push_back (l);
+            loadState (back, savedState (m));
+            CHECK (back.text ("Data J") == text);
+            if (engine != 0.0) continue;
+            Instance old;
+            loadState (old, stateWithout (savedState (m), { 33, 34 }));
+            back.render (1.0, pattern, l, r);
+            old.render (1.0, pattern, l2, r2);
+            CHECK (same (l, l2) && old.text ("Data J") == "V1");
+        }
+        CHECK (! same (three[0], three[1]) && ! same (three[1], three[2]) && ! same (three[0], three[2]));
+
+        for (const double engine : { 0.5, 1.0 })
+        {
+            // A hit that starts anywhere in a sub-block comes to an end: exact silence, its voice free.
+            for (const double mode : { 0.0, 1.0 })
+                for (const uint64_t at : { 0u, 7u, 31u, 33u })
+                {
+                    Instance m;
+                    on (m, engine);
+                    if (machine == 4 || machine == 5) m.setup ({ { "Data A", mode } });
+                    else if (mode > 0.0) continue;
+                    m.render (6.0, { { at, At::on, 60, 1.0 } }, l, r);
+                    CHECK (finite (l) && peak (l) > 0.1 && peak (l) < 1.2 && peak (l, 5 * 48000) == 0.0);
+                }
+            // It plays out on the engine it was struck with; the next hit takes the new one.
+            for (const double other : { 0.0, 1.5 - engine })
+            {
+                Instance m, turned;
+                on (m, engine), on (turned, engine);
+                m.render (0.5, { { 0, At::on, 60, 1.0 } }, l, r);
+                turned.render (0.5, { { 0, At::on, 60, 1.0 }, { 700, At::param, 0, other, "Data J" } }, l2, r2);
+                CHECK (same (l, l2));
+                turned.render (0.5, { { 0, At::on, 60, 1.0 } }, l2, r2);
+                CHECK (! same (l, l2));
+            }
+            // The same at any block size, its Data and ENGINE moving under the hits, at three rates.
+            for (const double rate : { 48000.0, 44100.0, 96000.0 })
+            {
+                std::vector<At> events;
+                for (uint64_t b = 0; b < 12; ++b) events.push_back ({ b * 3307 + b % 5, At::on, 55 + (int) b % 4, b % 2 ? 0.5 : 1.0 });
+                for (uint64_t k = 0; k < 40; ++k) events.push_back ({ 500 + k * 911, At::param, 0, (double) (k * 7 % 12) / 11.0, dataNames[k % 8] });
+                events.push_back ({ 15013, At::param, 0, 1.5 - engine, "Data J" }), events.push_back ({ 20011, At::param, 0, 0.0, "Data J" });
+                events.push_back ({ 25013, At::param, 0, engine, "Data J" });
+                std::vector<std::vector<float>> takes;
+                for (const uint32_t block : { 128u, 1u, 37u, 4096u })
+                {
+                    Instance m (rate);
+                    on (m, engine);
+                    m.render (1.0, events, l, r, block);
+                    CHECK (finite (l) && peak (l) > 0.05 && peak (l) < 2.5);
+                    takes.push_back (l);
+                }
+                for (size_t k = 1; k < takes.size(); ++k)
+                    if (! same (takes[k], takes[0])) std::printf ("FAIL %s plays differently at another block size\n", name.c_str()), ++failures;
+            }
+        }
+        // FM DRUM's FDBK (Data I) is heard on MD and AR alone.
+        if (machine == 6)
+            for (const auto& [text, engine] : choices)
+            {
+                Instance plain, fed;
+                on (plain, engine), on (fed, engine);
+                fed.setup ({ { "Data I", 1.0 } });
+                plain.render (0.5, pattern, l, r);
+                fed.render (0.5, pattern, l2, r2);
+                CHECK (same (l, l2) == (engine == 0.0));
+            }
+    }
+    // What the two are for. MD's kick is the same every time, to the last bit; AR's never quite.
+    for (const double engine : { 0.5, 1.0 })
+    {
+        Instance m;
+        m.setup ({ { "Machine", 1 } });
+        m.setup ({ { "Data J", engine }, { "Data E", 0.0 } }); // CLICK has noise in it
+        m.render (2.0, { { 0, At::on, 60, 1.0 }, { 48000, At::on, 60, 1.0 } }, l, r);
+        CHECK (std::equal (l.begin(), l.begin() + 24000, l.begin() + 48000) == (engine == 0.5));
+    }
+    // The hats' weight: V1's at the top of hearing, the other two's where their machines' are, MD's band ending near 10 kHz.
+    {
+        Instance m;
+        double centre[3];
+        for (int engine = 0; engine < 3; ++engine)
+        {
+            m.setup ({ { "Machine", 0 } });
+            m.setup ({ { "Machine", 4 } });
+            m.setup ({ { "Data J", choices[engine].second } });
+            m.render (1.0, { { 0, At::on, 60, 1.0 } }, l, r);
+            double weight = 0.0, sum = 0.0;
+            for (size_t k = 1; k < 480; ++k) // 50 Hz apart, over the first 20 ms
+            {
+                double re = 0.0, im = 0.0;
+                for (size_t i = 0; i < 960; ++i)
+                {
+                    const double w = 2.0 * 3.14159265358979323846 * (double) (k * i % 960) / 960.0;
+                    re += l[i] * std::cos (w), im += l[i] * std::sin (w);
+                }
+                weight += (re * re + im * im) * (double) k * 50.0, sum += re * re + im * im;
+            }
+            centre[engine] = weight / sum;
+        }
+        std::printf ("  HI-HAT's centre of weight: V1 %.1f kHz, MD %.1f kHz, AR %.1f kHz\n", centre[0] / 1000.0, centre[1] / 1000.0, centre[2] / 1000.0);
+        CHECK (centre[1] > 6500.0 && centre[1] < 9000.0 && centre[2] > 7500.0 && centre[2] < 10500.0 && centre[2] < 0.8 * centre[0]);
+    }
+    // MD's kick is a click, then a drum: the click does not know TUNE, and is over before the drum starts.
+    {
+        std::vector<float> low, high;
+        for (const double tune : { 0.2, 0.8 })
+        {
+            Instance m;
+            m.setup ({ { "Machine", 1 } });
+            m.setup ({ { "Data J", 0.5 }, { "Data A", tune } });
+            m.render (0.2, { { 0, At::on, 60, 1.0 } }, tune < 0.5 ? low : high, r);
+        }
+        float click = 0.0f;
+        for (size_t i = 0; i < 280; ++i) click = std::max (click, std::fabs (low[i]));
+        CHECK (click > 0.5f && std::equal (low.begin(), low.begin() + 280, high.begin()) && ! std::equal (low.begin() + 400, low.begin() + 4000, high.begin() + 400));
+    }
+    // MD's closed hat holds its level, then shuts; AR's is a stick and a quieter ring behind it.
+    for (const double engine : { 0.5, 1.0 })
+    {
+        Instance m;
+        m.setup ({ { "Machine", 4 } });
+        m.setup ({ { "Data J", engine } });
+        m.render (0.5, { { 0, At::on, 60, 1.0 } }, l, r);
+        double hit = 0.0, body = 0.0;
+        for (size_t i = 0; i < 192; ++i) hit += l[i] * l[i], body += l[i + 960] * l[i + 960];
+        CHECK (engine == 0.5 ? body > 0.4 * hit && body < 2.5 * hit : body > 0.002 * hit && body < 0.08 * hit);
+    }
+    // PUNCH KICK leaves no offset behind its drive, and lands on TUNE (AR: within its looseness, 5 cents).
+    for (const double engine : { 0.5, 1.0 })
+    {
+        Instance m;
+        m.setup ({ { "Machine", 1 } });
+        m.setup ({ { "Data J", engine }, { "Data A", 0.5 }, { "Data B", 0.85 }, { "Data F", 1.0 } });
+        m.render (1.5, { { 0, At::on, 60, 1.0 } }, l, r);
+        double mean = 0.0;
+        for (size_t i = 12000; i < 36000; ++i) mean += l[i] / 24000.0;
+        CHECK (std::fabs (mean) < 0.01 && std::fabs (frequency (l, 24000, 48000, 48000) - std::sqrt (28.0 * 140.0)) < 1.5);
     }
 }
 
@@ -2584,6 +2806,7 @@ int main (int argc, char** argv)
     parameters();
     fmTone (argv[2]);
     fmEngines();
+    drumEngines();
     drums (argv[2]);
     kit (argv[2]);
     padMap (argv[1]);

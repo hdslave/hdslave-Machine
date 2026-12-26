@@ -1,7 +1,7 @@
 // hdslave Machine's cost: renders patches through the CLAP entry for SECONDS at 48 kHz in 128-frame blocks, as
 // Melodee plays them, and prints the time a block takes here. tools/bench.sh runs it under callgrind for instruction
 // counts (exact and repeatable, unlike timings on a computer that is not the MPC).
-//   bench [worst|fm|kit|stopped|terrain|phase|vox|modal|pluck|gendy|pulsar|organ|kick|flood] [SECONDS]
+//   bench [worst|fm|kit|kit-md|kit-ar|stopped|terrain|phase|vox|modal|pluck|gendy|pulsar|organ|kick|flood] [SECONDS]
 // worst: FM TONE's eight voices held, every operator busy, the filter resonant and swept by the LFO, drive on.
 // fm: a three-note chord on FM Keys. kit: KIT playing a busy groove. stopped: nothing sounding. A machine's name:
 // eight of its voices held (struck ones struck again every second; KICK a hit every sixteenth). flood: ORGAN's
@@ -37,6 +37,12 @@ int main (int argc, char** argv)
                    { lfoSpeed, 0.7 }, { ampDrive, 0.5 } };
     else if (mode == "kit")
         values = { { machine::ParamId::machine, 8 }, { filterFreq, 0.85 }, { filterReso, 0.3 } };
+    if (mode == "kit-md" || mode == "kit-ar") // KIT's groove with every drum on that engine
+    {
+        values = { { machine::ParamId::machine, 8 }, { filterFreq, 0.85 }, { filterReso, 0.3 } };
+        for (uint32_t s = 0; s < machine::kitSlots; ++s) values.push_back ({ machine::kitDataId (s, 9), mode == "kit-md" ? 0.5 : 1.0 });
+    }
+    const bool kits = mode.rfind ("kit", 0) == 0;
     int kind = -1;
     const char* const modes[] = { "terrain", "phase", "vox", "modal", "pluck", "gendy", "pulsar", "organ", "kick" }; // the code's names, not the screen's
     for (int k = 9; k < machine::kindCount; ++k)
@@ -96,7 +102,7 @@ int main (int argc, char** argv)
         if (kind == machine::kick && b % 47 == 1) e.notes.push_back (note (0, 36, 0.9));
         if (mode == "fm" && b % 375 == 1)
             for (int k : { 57, 60, 64 }) e.notes.push_back (note (0, (int16_t) k, 0.8));
-        if (mode == "kit" && b % 47 == 1) // sixteenths at 120 bpm, two hits on the downbeats
+        if (kits && b % 47 == 1) // sixteenths at 120 bpm, two hits on the downbeats
         {
             const int step = (int) (b / 47);
             e.notes.push_back (note (0, (int16_t) groove[step % 16], 0.9));

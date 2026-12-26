@@ -2,7 +2,7 @@
 
 Select one of 18 engines. Its Data controls change with the engine, then feed the shared voice section.
 
-Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the list of names](../../../README.md#machines). FM TONE gained RATIO B2 and ENGINE in 0.2.5, after these pictures were made. Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
+Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the list of names](../../../README.md#machines). FM TONE gained RATIO B2 and ENGINE in 0.2.5, and six drums ENGINE in 0.2.6, after these pictures were made. Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
 
 [![Machine on MPC Sample with labeled controls](overview.webp)](overview.webp)
 
@@ -105,6 +105,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · DRIVE | Strengthen saturation in the voice. |
 | K2 · FM | Set the amount of frequency modulation. |
 | K3 · NOISE | Mix noise into the pitched sound. |
+| ENGINE (0.2.6) | V1 is the original drum. MD is digital and hard, AR analog and round: at DRIVE 0 it is a buzzing triangle, and the first fifth of DRIVE rounds it off. |
 
 **SD**
 
@@ -118,6 +119,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K2 · BODY | Adjust the contribution of the resonant body. |
 | K3 · FILTER | Change the filtering of this engine’s tone. |
 | K3 · DRIVE | Strengthen saturation in the voice. |
+| ENGINE (0.2.6) | V1 is the original drum. MD is digital and hard, and rings an octave above TUNE. AR is analog and round, and BODY brings up a second tone a fifth higher and a sharper crack. |
 
 **CP**
 
@@ -130,6 +132,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K1 · TONE | Change the tone color of this engine. |
 | K2 · FILTER | Change the filtering of this engine’s tone. |
 | K3 · ROOM | Add the clap’s room-like tail. |
+| ENGINE (0.2.6) | V1 is the original drum. MD is digital and hard, AR analog and round. |
 
 **HH**
 
@@ -142,6 +145,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K1 · FILTER | Change the filtering of this engine’s tone. |
 | K2 · METAL | Set the level of the metallic oscillator bank. |
 | K3 · NOISE | Mix noise into the pitched sound. |
+| ENGINE (0.2.6) | V1 is the original drum. MD is digital and hard, AR analog and round. |
 
 </details>
 
@@ -164,6 +168,7 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · DECAY | Set how long the struck sound takes to fade. |
 | K2 · RING | Adjust the contribution of the ringing metal component. |
 | K3 · FILTER | Change the filtering of this engine’s tone. |
+| ENGINE (0.2.6) | V1 is the original drum. MD is digital and hard, AR analog and round. |
 
 **EFM DRUM**
 
@@ -178,6 +183,8 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K3 · A DECAY | Set how quickly the amplitude envelope falls. |
 | K2 · SWEEP | Set the depth of the initial pitch sweep. |
 | K3 · NOISE | Mix noise into the pitched sound. |
+| FDBK (0.2.6) | Feed the modulator back into itself, from a growl to noise. MD and AR only. |
+| ENGINE (0.2.6) | V1 is the original drum. MD is digital and hard, AR analog and round: SWEEP at 0 is a hard snare, and from about a third up a kick that holds. |
 
 **GND**
 

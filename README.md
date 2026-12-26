@@ -29,7 +29,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). For the SP-16 version see [the build and touchscreen guide](#sp-16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.5). Switch between 18 distinct synthesis and percussion engines on the fly:
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.6). Switch between 18 distinct synthesis and percussion engines on the fly:
 
 - **FM TONE:** an 8-voice, four-operator FM synthesizer with 8 algorithms and dedicated modulator envelopes.
 - **Seven drum machines:** PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL, FM DRUM, and RAW TONE.
@@ -41,11 +41,11 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.5-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.6-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
-This version shares the MPC synthesis engine, 139 parameters, state and 37 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 31 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+This version shares the MPC synthesis engine, 139 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 31 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
 
 On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
 
@@ -60,7 +60,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.5-sp16.1-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.6-sp16.1-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The contents of the ZIP, `Machine.clap` and the `Machine` folder with the guide and licences, are dragged into the stick's `Plugins` folder. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -118,7 +118,8 @@ whatever the machine: CLAP lets a plug-in change its defaults only while it is o
 | ORGAN | 16' | 5 1/3' | 8' | 4' | 2 2/3' | 2' | 1 3/5' | 1 1/3' |
 | RESO KICK | PITCH | BEND | TIME | DECAY | ATTACK | COLOUR | PULSE | DRIVE |
 
-FM TONE's Data I is RATIO B2 and its Data J is ENGINE (V1 / V2). RESO KICK's are TONE and ACCENT.
+FM TONE's Data I is RATIO B2 and FM DRUM's is FDBK. Data J is ENGINE: V1 / V2 on FM TONE, V1 / MD / AR on
+PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL and FM DRUM. RESO KICK's I and J are TONE and ACCENT.
 
 **Names.** 0.2.4 names each machine by its part, and by how it makes the sound where two share one. Numbers, presets and
 saved projects are unchanged.
@@ -200,6 +201,58 @@ saved projects are unchanged.
 - Two hits in one host block land on the same frame: the louder one plays once (a tie goes to the later).
 - They ignore note-off and ring out.
 - They don't follow the note's pitch; TUNE or PITCH sets it.
+- **ENGINE** (Data J, of its own in every KIT slot) on PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL and FM DRUM, since 0.2.6:
+  - **V1** is the drum as it was, to the last bit. A new drum, every older project and every older preset is on it.
+  - **MD** is digital, after the Machinedrum: a click before every kick, a whistle in the snare, square-wave metal that shuts
+    off instead of fading, hard clipping, and every hit the same.
+  - **AR** is circuits, after the Analog Rytm: decays that hold, then end, soft overdrive, metal through a sharp ring, and no
+    two hits quite alike.
+
+  The knobs keep their names on all three. RAW TONE (plain sources) and RESO KICK have no ENGINE.
+
+  | | MD | AR |
+  |---|---|---|
+  | PUNCH KICK | A fixed click for 5 ms, then a plain sine that grows out of nothing. SWEEP falls in Hz. CLICK squares the click off, or takes it and its wait away at 0. DRIVE is a hard clipper ahead of the level, so a clipped kick stays clipped as it dies | A triangle, begun nearly half a turn in; the first fifth of DRIVE rounds its corners off. The pitch stays up a moment, then falls in Hz; the level does the same and ends. CLICK is the edge of a switch, a millisecond long, and snaps the pitch up with it. DRIVE leans off the middle and is a little on at 0 |
+  | SNARE | One sine an octave over TUNE. The wires are a sine at three times FILTER beaten against noise, under a short burst of plain noise | Two oscillators a fifth apart, thrown far up for the first few milliseconds. BODY brings up the higher one and the throw. A softer band of noise round twice FILTER |
+  | CLAP | BURSTS all as loud, every third a little late; ROOM is a narrow band at TONE | Each hand louder than the last and uneven in time; then a short slap, and a room dying away behind it |
+  | HI-HAT | Five square waves, a pulse and noise in one band, 3 to 10 kHz, that holds and then shuts. No stick | Six square waves a cymbal's distances apart through a ring at 1.6 times FILTER; the closed hat is nearly all stick |
+  | CYM/BELL | The hats' oscillators in a wider band from 1 kHz, its top dying first; a bell of two sines a semitone apart, clipped | The six squares through two bands, the crash first and the low ring swelling in behind it; a cowbell of two uneven squares with a knock at the front, through a ring that DECAY outlasts |
+  | FM DRUM | FM in Hz, up to eight times PITCH either way and so through zero | FM in Hz by a rounded square, far up but down only to a slow crawl backwards, so the drum all but stands still between swings. Both oscillators jump to about five times their pitch for 4 ms. SWEEP also picks the drum: at 0 a hard-driven snare whose FM dies away, from a third up a kick that holds and keeps a little FM |
+
+- **How near they are.** MD and AR were fitted to references. This is the mean difference in dB between a reference's spectrum
+  over time and ours, once ours has the knob settings that come nearest (35 references for MD, 42 for AR, the same search for each):
+
+  | | PUNCH KICK | SNARE | CLAP | HI-HAT | CYM/BELL | FM DRUM |
+  |---|---:|---:|---:|---:|---:|---:|
+  | MD | 1.3 | 2.7 | 4.1 | 2.6 | 4.3 | 0.9 |
+  | AR | 3.7 | 3.6 | 3.1 | 2.6 | 4.6 | 5.5 |
+
+  For scale, two recordings of the same Rytm kick at slightly different settings are 3.7 to 4.5 apart, and noise alone keeps two
+  hits of one drum 1.3 to 4 apart, so AR's clap and hats are about as near as this can show. AR's FM DRUM is the least close: 3.6
+  and 5.1 on the Rytm's two FM kicks, 3.3 to 8.3 on its eight FM snares. The far ones went through the Rytm's own filter, or seem
+  to need a PITCH or RATIO that our knobs don't reach.
+
+  | Time to 50% / 90% of a hit's energy | V1 | MD | its reference | AR | its reference |
+  |---|---:|---:|---:|---:|---:|
+  | Kick preset | 25 / 68 ms | 25 / 83 ms | 24 / 94 ms | 41 / 114 ms | 52 / 122 ms |
+  | Snare | 9 / 31 ms | 15 / 48 ms | 15 / 51 ms | 12 / 36 ms | 11 / 34 ms |
+  | Clap | 33 / 52 ms | 21 / 33 ms | 24 / 37 ms | 37 / 67 ms | 28 / 55 ms |
+  | Closed Hat | 1 / 5 ms | 29 / 52 ms | 25 / 46 ms | 2 / 23 ms | 3 / 23 ms |
+  | Open Hat | 21 / 69 ms | 187 / 334 ms | 191 / 350 ms | 73 / 219 ms | 81 / 229 ms |
+  | Cymbal | 65 / 216 ms | 64 / 223 ms | 77 / 270 ms | 47 / 257 ms | 40 / 181 ms |
+  | Cowbell | 4 / 13 ms | 16 / 56 ms | 14 / 43 ms | 18 / 100 ms | 27 / 121 ms |
+
+  The length is a knob, so that table shows the shape and size of a hit, not a match.
+- **Where MD comes from:** measurements of [OP-XY-MNMD](https://github.com/mmockett/OP-XY-MNMD) (MIT), a model of the Machinedrum's
+  drums that its authors fitted to the machine's own firmware. We measured what it plays and took its published figures, not its
+  code. The [Machinedrum manual](https://www.manualsdir.com/manuals/657170/elektron-machinedrum.html?page=97) describes the machines.
+- **Where AR comes from:** 49 [recordings of an Analog Rytm](https://www.kvraudio.com/forum/viewtopic.php?t=420016) with its effects
+  and compressor off, by Lars-Erik Johansson. We measured them; none of their sound is in the plug-in. The
+  [Analog Rytm manual](https://www.manualsdir.com/manuals/657159/elektron-analog-rytm.html?page=95) and
+  [Sound On Sound's review](https://www.soundonsound.com/reviews/elektron-analog-rytm) describe the machines.
+- **What is inferred:** MD has not been compared with a recording of a Machinedrum, only with that model. The Rytm recordings do not
+  say where its knobs were, so how our knobs' travel compares with either machine's is a guess. No circuit is modelled part by
+  part. On MD and AR a DECAY is the time to about −40 dB, where V1's is to −60 dB, so the same knob gives a longer hit.
 
 **The second barrage**
 - **TERRAIN:** a point orbits a surface once a period (RIPPLE, SADDLE, LATTICE, DUNE, KNOT or CRATER), on an
@@ -238,7 +291,7 @@ saved projects are unchanged.
   (see [Pads and banks](#pads-and-banks)).
 - A slot may also be MALLET, PLUCK, VOWEL, PULSAR or RESO KICK, played at C3 moved by its TUNE.
 - MALLET and PLUCK slots ring out as one-shots when you lift the pad.
-- Each slot has its own machine (PUNCH KICK to RAW TONE), Data A–H, LEVEL and PAN.
+- Each slot has its own machine (PUNCH KICK to RAW TONE), Data A–J, LEVEL and PAN.
 - A slot's new hit chokes only itself. A closed HI-HAT also chokes the open ones. On one frame the louder hit on a
   slot plays, and a closed hat beats an open one struck with it, whichever came first. On a VOWEL or PULSAR slot an
   off between two hits on one frame lets the second play held, as on the pitched machines.
@@ -328,15 +381,20 @@ What it replaced, in 0.2.0:
 Default, FM Keys, FM Bell, FM Bass, FM Pad, Acid FM, Kick, Long Kick, Snare, Clap, Closed Hat, Open Hat, Cymbal,
 Cowbell, FM Tom, Ground Sine, Kit, Terrain Drone, Terrain Bass, Phase Lead, Phase Acid, Vox Choir, Vox Knock, Marimba,
 Gong, Pluck Harp, Pluck Bass, Gendy Insects, Gendy Buzz, Pulsar Rhythm, Pulsar Formant, Drawbar Organ, Full Organ,
-Resonator Kick, Boom Kick, Kit Explorer (RESO KICK, the new machines and the drums in one kit), Kit Low Wire Alt.
+Resonator Kick, Boom Kick, Kit Explorer (RESO KICK, the new machines and the drums in one kit), Kit Low Wire Alt,
+Kit Chrome, Kit Ember.
+
+**Kit Chrome** has every slot on MD: a short hard kick, a cracking snare, a clap on the grid, closed and open hats, a cymbal, a
+bell and an FM tom. **Kit Ember** has every slot on AR: a long round kick, a driven snare, a looser clap in a room, and the same
+parts in rounder metal.
 
 **Kit** keeps the original drum sounds. Select **Kit Low Wire Alt** to switch to the alternate kit. It puts a longer kick, a pitched snare, a tight clap, closed and open hats, a cymbal and two FM toms on
-pads 1–8. It uses the existing machines. The tuning, decay and tone were fitted against measurements of drum-machine
+pads 1–8. It is on V1. The tuning, decay and tone were fitted against measurements of drum-machine
 one-shots. The plug-in needs no sample files. To compare it with the original Kit, play the same pattern on both.
 At 48 kHz the kick reaches 90% of its energy in 124 ms and the open hat in 229 ms, up from 68 and 71 ms in Kit.
 The closed hat still cuts off the open one. The two toms peak near 162 and 228 Hz.
 
-**Output levels.** The instrument has no limiter. On SP-16 at full velocity, the default FM triad reached +2.6 dBFS. The Cowbell preset reached +1.6 dBFS on one hit, and Pulsar Rhythm reached +7.4 dBFS on the same triad. Leave headroom before the mixer and effects. See the [SP-16 volume settings](docs/control-guides/sp16/README.md#leave-room-for-peaks) for tested starting points.
+**Output levels.** The instrument has no limiter. On SP-16 at full velocity, the default FM triad reached +2.7 dBFS and Pulsar Rhythm +7.4 dBFS on the same triad. Eight pads struck together reached +11.2 dBFS on Kit and +6.9 dBFS on Kit Chrome. Leave headroom before the mixer and effects. See the [SP-16 volume settings](docs/control-guides/sp16/README.md#leave-room-for-peaks) for tested starting points.
 
 ## The screen
 
@@ -367,11 +425,14 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 **`tests/host.cpp`** loads the plug-in as a host does and checks:
 - parameters, their ids and text;
-- state and the 37 presets;
+- state and the 39 presets;
 - FM TONE's pitch, ratios, bend, sustain and release, velocity, FM ENV, the eight algorithms and polyphony;
 - FM TONE's V2: HARM's and FDBK's partials, what folds back on a bright high note, no offset from detuned operators,
   and the same output at any block size in every algorithm; projects from before it opening on V1, unchanged;
 - every drum machine sounding, ending and choking;
+- the drums' three engines: new drums, older projects and older kits on V1, unchanged; on MD and AR, hits that end wherever they
+  start, ENGINE turned under a hit, MD's kick the same every time and AR's not, its click ahead of the drum, the hats'
+  weight and shape, no offset behind the kick's DRIVE, and the same output at any block size at three rates;
 - the second barrage on the note (by zero crossings or by period), ending once let go, and RESO KICK's octaves and
   ACCENT;
 - PULSAR's rhythm;
@@ -406,7 +467,7 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 It also writes demo renders to `build/demo/`.
 
-**`tests/fingerprint.cpp`** hashes every output sample of 110 fixed scenarios against `tests/fingerprint.txt`. Work
+**`tests/fingerprint.cpp`** hashes every output sample of 142 fixed scenarios against `tests/fingerprint.txt`. Work
 meant to keep the sound must leave them as they are; `make fingerprint-update` records a meant change.
 
 **MPC build cost** from `tools/bench.sh` using Callgrind over four seconds per patch at 48 kHz. The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.

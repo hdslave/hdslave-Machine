@@ -18,6 +18,7 @@ def workloads():
               'volume', 'cutoff', 'sparse volume', 'FM passage', 'FM replace editor', None, 'same volume',
               'MIDI clock', 'idle clock', 'PLUCK replace', 'MODAL replace', 'GENDY replace', 'filter bypass']
     cases = {i: name for i, name in enumerate(names) if name}
+    cases.update({n + i: f'{names[i]} {engine}' for n, engine in ((100, 'MD'), (200, 'AR')) for i in (1, 2, 3, 4, 5, 6, 8)})
     cases.update({46: 'ORGAN replace', 47: 'ORGAN double', 48: 'ORGAN offset', 49: 'ORGAN clock each frame'})
     for i, spacing in enumerate((1, 2, 3, 4, 7, 15)):
         for start, sound in [(40, 'ORGAN'), (70, 'FM')]:
@@ -60,7 +61,7 @@ def main():
     parser.add_argument('modes', nargs='*', type=int, help='Optional numeric workload subset')
     args = parser.parse_args()
     if args.retrigger:
-        cases = {i: cases[i] + ' retrigger' for i in (1, 2, 3, 4, 5, 6, 7, 8, 17)}
+        cases = {i: cases[i] + ' retrigger' for i in (1, 2, 3, 4, 5, 6, 7, 8, 17, *range(101, 107), 108, *range(201, 207), 208)}
     modes = args.modes or sorted(cases)
     if not set(modes) <= cases.keys():
         parser.error('Unknown workload. Valid modes are ' + ', '.join(map(str, sorted(cases))))

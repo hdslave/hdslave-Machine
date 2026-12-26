@@ -159,6 +159,7 @@ constexpr PresetValue boomKick[] = {
 // (PLUCK), a vocal knock (VOX) and a formant blip (PULSAR).
 constexpr uint32_t slotMachine (uint32_t s) { return kitBase + s * kitStride + kitMachine; }
 constexpr uint32_t slotData (uint32_t s, uint32_t k) { return kitBase + s * kitStride + kitData + k; }
+constexpr uint32_t slotDataI (uint32_t s) { return kitDataId (s, 8); }
 constexpr PresetValue kitExplorer[] = {
     { machine, kit }, { slotMachine (0), 11.0f }, { slotMachine (4), 7.0f }, { slotMachine (5), 8.0f }, { slotMachine (6), 9.0f },
     { slotMachine (7), 10.0f },
@@ -199,6 +200,41 @@ constexpr PresetValue kitLowWire[] = {
     { slotData (7, 0), 0.477f }, { slotData (7, 1), ratioDef (3.0f) }, { slotData (7, 2), 0.098f },
     { slotData (7, 3), sec (0.058f) }, { slotData (7, 4), sec (0.243f) }, { slotData (7, 5), sec (0.508f) },
     { slotData (7, 6), 0.02f }, { kitId (7, kitLevel), 0.31f },
+};
+
+// The drums' two later engines, a kit each. MD: a short hard kick, a cracking snare, a clap on the grid, and FM metal.
+constexpr PresetValue onMd (uint32_t slot) { return { kitDataId (slot, 9), 0.5f }; }
+constexpr PresetValue onAr (uint32_t slot) { return { kitDataId (slot, 9), 1.0f }; }
+constexpr PresetValue kitChrome[] = {
+    { machine, kit }, { volume, 0.7f }, onMd (0), onMd (1), onMd (2), onMd (3), onMd (4), onMd (5), onMd (6), onMd (7),
+    { slotData (0, 0), 0.38f }, { slotData (0, 1), sec (0.34f) }, { slotData (0, 2), 0.52f }, { slotData (0, 3), sec (0.03f) },
+    { slotData (0, 4), 0.55f }, { slotData (0, 5), 0.24f }, { slotData (0, 6), 0.12f }, { kitId (0, kitLevel), 0.74f },
+    { slotData (1, 0), 0.47f }, { slotData (1, 1), sec (0.1f) }, { slotData (1, 2), sec (0.19f) }, { slotData (1, 3), 0.62f },
+    { slotData (1, 5), 0.54f }, { slotData (1, 6), 0.24f }, { kitId (1, kitLevel), 0.7f },
+    { slotData (2, 1), sec (0.0095f) }, { slotData (2, 3), 0.5f }, { slotData (2, 4), 0.45f }, { slotData (2, 5), 0.5f }, { kitId (2, kitLevel), 0.68f },
+    { kitId (2, kitPan), 0.08f },
+    { slotData (3, 2), 0.32f }, { slotData (3, 4), 0.85f }, { slotData (3, 5), 0.14f }, { kitId (3, kitLevel), 0.56f }, { kitId (3, kitPan), -0.14f },
+    { slotData (4, 2), 0.4f }, { slotData (4, 4), 0.85f }, { slotData (4, 5), 0.14f }, { kitId (4, kitLevel), 0.48f }, { kitId (4, kitPan), -0.14f },
+    { slotData (5, 2), 0.55f }, { slotData (5, 3), 0.55f }, { kitId (5, kitLevel), 0.46f }, { kitId (5, kitPan), 0.24f },
+    { slotMachine (6), slotIndexOf (cycb) }, { slotData (6, 0), 1.0f }, { slotData (6, 2), 0.3f }, { slotData (6, 3), 0.6f }, { kitId (6, kitLevel), 0.54f },
+    { kitId (6, kitPan), 0.18f },
+    { slotMachine (7), slotIndexOf (efm) }, { slotData (7, 0), 0.36f }, { slotData (7, 2), 0.42f }, { slotData (7, 5), sec (0.26f) },
+    { slotData (7, 6), 0.26f }, { slotDataI (7), 0.45f }, { kitId (7, kitLevel), 0.5f }, { kitId (7, kitPan), -0.22f },
+};
+// AR: a long round kick, a driven snare, loose hands in a room, three lengths of rounder metal, a bell and a tom.
+constexpr PresetValue kitEmber[] = {
+    { machine, kit }, { volume, 0.7f }, onAr (0), onAr (1), onAr (2), onAr (3), onAr (4), onAr (5), onAr (6), onAr (7),
+    { slotData (0, 0), 0.33f }, { slotData (0, 1), sec (0.44f) }, { slotData (0, 2), 0.44f }, { slotData (0, 4), 0.3f }, { slotData (0, 5), 0.3f },
+    { kitId (0, kitLevel), 0.82f },
+    { slotData (1, 0), 0.42f }, { slotData (1, 1), sec (0.11f) }, { slotData (1, 2), sec (0.21f) }, { slotData (1, 3), 0.62f }, { slotData (1, 4), 0.68f },
+    { slotData (1, 6), 0.3f }, { kitId (1, kitLevel), 0.8f },
+    { slotData (2, 3), 0.42f }, { slotData (2, 5), 0.45f }, { kitId (2, kitLevel), 0.74f }, { kitId (2, kitPan), 0.08f },
+    { slotData (3, 2), 0.34f }, { slotData (3, 4), 0.85f }, { slotData (3, 5), 0.22f }, { kitId (3, kitLevel), 0.68f }, { kitId (3, kitPan), -0.14f },
+    { slotData (4, 2), 0.46f }, { slotData (4, 4), 0.85f }, { slotData (4, 5), 0.22f }, { kitId (4, kitLevel), 0.54f }, { kitId (4, kitPan), -0.14f },
+    { slotData (5, 2), 0.62f }, { slotData (5, 3), 0.6f }, { kitId (5, kitLevel), 0.7f }, { kitId (5, kitPan), 0.24f },
+    { slotMachine (6), slotIndexOf (cycb) }, { slotData (6, 0), 1.0f }, { slotData (6, 2), 0.36f }, { kitId (6, kitLevel), 0.5f }, { kitId (6, kitPan), 0.18f },
+    { slotMachine (7), slotIndexOf (efm) }, { slotData (7, 0), 0.31f }, { slotData (7, 2), 0.36f }, { slotData (7, 5), sec (0.36f) },
+    { slotData (7, 6), 0.24f }, { slotDataI (7), 0.3f }, { kitId (7, kitLevel), 0.52f }, { kitId (7, kitPan), -0.22f },
 };
 } // namespace presetValues
 
@@ -241,6 +277,8 @@ inline const Preset presetTable[] = {
     MACHINE_PRESET ("Boom Kick", "boom-kick", presetValues::boomKick),
     MACHINE_PRESET ("Kit Explorer", "kit-explorer", presetValues::kitExplorer),
     MACHINE_PRESET ("Kit Low Wire Alt", "kit-low-wire", presetValues::kitLowWire),
+    MACHINE_PRESET ("Kit Chrome", "kit-chrome", presetValues::kitChrome),
+    MACHINE_PRESET ("Kit Ember", "kit-ember", presetValues::kitEmber),
 };
 #undef MACHINE_PRESET
 constexpr uint32_t presetCount = sizeof (presetTable) / sizeof (presetTable[0]);

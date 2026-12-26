@@ -1,12 +1,12 @@
 # Machine for SP-16
 
-**0.2.5-sp16.1** · 18 engines · 37 presets · 8 kit slots
+**0.2.6-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
 1. Unzip the download on your computer. On the USB stick you start DriftOS from, open the `Plugins` folder (make it at the root of the stick if there is none) and drag `Machine.clap` and the `Machine` folder into it. If the computer asks, replace the older copies of these two. This guide and the licences are in `Machine/docs/`.
 2. In DriftOS, select **hdslave Machine** on an instrument track and open the editor.
-3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. For a low kick, long hats and two toms, try **Kit Low Wire Alt**. Use the host preset browser to switch sounds.
+3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. For the newest drum sounds, try **Kit Chrome**. For a low kick, long hats and two toms, try **Kit Low Wire Alt**. Use the host preset browser to switch sounds.
 
 ![FM Tone with Algorithm selected and six numbered knobs](fm.png)
 
@@ -50,6 +50,26 @@ Try **1** to hear two modulation paths meet at C, then **8** to hear operators s
 | Engine | **V2** is the current sound. **V1** is FM Tone as it was up to 0.2.4. |
 
 Projects made with an older version open on **V1** and sound as they did. Set **Engine** to **V2** to hear them on the new one.
+
+### Choose a drum's engine
+
+**Punch Kick**, **Snare**, **Clap**, **Hi-Hat**, **Cym/Bell** and **FM Drum** have an **Engine** control at the end of the page. The other controls keep their places on all three.
+
+| Engine | Sound |
+| --- | --- |
+| V1 | The original drum. New drums start here. |
+| MD | Digital and hard: a click ahead of the kick, metal that shuts off instead of fading, clipping, and every hit the same. |
+| AR | Analog and round: bodies that hold, then end, soft overdrive, metal with a sharp ring, and hits that vary a little. |
+
+MD’s Snare rings an octave above **Tune**, so it sounds higher than the other two at the same setting.
+
+A few controls do more on AR:
+
+- **Punch Kick:** at 0, **Drive** leaves a buzzing triangle. The first fifth of its travel rounds it off, and the rest drives it.
+- **Snare:** **Body** brings up a second tone a fifth higher and a sharper crack at the start.
+- **FM Drum:** **Sweep** at 0 gives a hard snare. From about a third up it gives a kick that holds its level.
+
+In a kit, each slot has its own **Engine**, so one kit can mix all three. **Kit Chrome** is all MD and **Kit Ember** all AR. Your older projects and the other presets play V1 and sound as they did. FM Drum's **Feedback** works on MD and AR and shows a dash on V1.
 
 ### Move two controls together
 
@@ -99,15 +119,15 @@ On **MIX**, drag a vertical fader for level or the horizontal slider below it fo
 
 ## Leave room for peaks
 
-Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output in the DriftOS host test at velocity 127.
+Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output at velocity 127. The Kit Chrome figure is from an offline render, the others from the DriftOS host test.
 
 | Preset | Played together | VOLUME |
 | --- | --- | ---: |
-| Cowbell | One hit | −3 dB |
 | FM Keys | Three notes | −3 dB |
 | Pulsar Rhythm | Three notes | −9 dB |
 | Pulsar Rhythm | Eight notes | −18 dB |
 | Kit | Eight pads | −13 dB |
+| Kit Chrome | Eight pads | −10 dB |
 
 The three-note examples use MIDI notes 48, 52 and 55. The eight-note example adds 59, 62, 65, 69 and 72. Other chords and effects can change the peak.
 

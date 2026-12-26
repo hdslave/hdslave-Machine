@@ -4,6 +4,7 @@
 // locks (prepare(), which sizes PLUCK's lines, runs when the plug-in is activated).
 #pragma once
 
+#include "drums.h"
 #include "dsp.h"
 #include "fm.h"
 #include "params.h"
@@ -68,6 +69,7 @@ struct Voice
     float choke = 1.0f, chokeStep = 0.0f;
     float meter = 0.0f;
     bool fresh = true;        // started since the last sub-block began: its filter is set at once
+    uint8_t engine = 0;       // the ENGINE a drum was struck with
     bool prime = false;       // its filter back from bypass: started from the signal, not stale values
     bool owns = false;        // choked: it plays out its fade from its own copy of its sound (`own`), never from
     Patch own;                // what its sound became since (a new machine's Data read as its own would blow up)
@@ -357,6 +359,8 @@ private:
     float fmLevels[3] {}; // the second engine's: A, B1 and B2
     // The second engine's too: what each voice's sub-block moves between and its filter's past, HARM's wave and MIX's two gains.
     fm::State fmStates[voiceCount] {};
+    drums::State drumStates[voiceCount] {};
+    drums::Tuning tunings[kitSlots + 1] {}; // the slots', then the machine's on its own
     fm::Wave fmWave;
     float mixFor = -1.0f, mixX = 1.0f, mixY = 0.0f, harmFor = 0.0f, harmBusy = 1.0f, feedFor = 0.0f, feedTurns = 0.0f;
     // The shared section's coefficients worked out again only when one of its parameters (or the rate) changed.
@@ -436,6 +440,7 @@ private:
         to = from;
         noteIds[a] = noteIds[b];
         if (from.kind == fmTone) fmStates[a] = fmStates[b];
+        if (from.engine != drums::v1) drumStates[a] = drumStates[b];
         if (from.kind != pluck) return;
         // The string, as far back as the copy reads in its two sub-blocks at most: a period, and a tenth for TENSION.
         const uint32_t mask = lineLength - 1, reach = (uint32_t) std::min ((float) lineLength, 1.1f * from.st[4] + 2.0f * (float) sub);
@@ -472,6 +477,9 @@ private:
         Patch& patch = slot >= 0 ? slots[slot] : main;
         fillPatch (patch, kind, slot, dataDestNow, dataOffsetNow);
         if (slot >= 0) fillSlotMix ((uint32_t) slot);
+        // A drum plays out on the ENGINE it was struck with.
+        voice.engine = kind >= bd && kind <= efm ? (uint8_t) patch.v[9] : (uint8_t) drums::v1;
+        if (voice.engine != drums::v1) drumStates[&voice - voices].start (voice.noise.s);
         if (kind == gendy) // a sine over its POINTS to start from, so the first cycles are a tone with no offset
         {
             const int points = std::min (16, std::max (3, (int) patch.v[0]));
@@ -618,7 +626,8 @@ private:
             if (subEnd) voice.on = false;
             return;
         }
-        switch (voice.kind)
+        if (voice.engine != drums::v1) machineDone = renderDrum (voice, patch, buf, n);
+        else switch (voice.kind)
         {
             case fmTone:
                 if (patch.v[9] > 0.0f) renderFm2 (voice, patch, buf, n, slow, at), driven = true;
@@ -918,6 +927,14 @@ private:
 
     float driveOf (float x, float drive) const { return drive > 0.0f ? dsp::softClip (x * (1.0f + 8.0f * drive)) / (1.0f + 1.5f * drive) : x; }
 
+    // The drums on MD and AR (drums.h).
+    bool renderDrum (Voice& voice, const Patch& p, float* out, uint32_t n)
+    {
+        return drums::render (drumStates[&voice - voices], tunings[voice.slot >= 0 ? voice.slot : (int) kitSlots], voice.engine, voice.kind,
+                              { p.v, p.knob, pitchRatio }, rate, out, n);
+    }
+
+    // And on V1.
     // BD: a sine swept down from SWEEP octaves above TUNE, a click, FM (the sine bending itself), noise, drive.
     bool renderBd (Voice& voice, const Patch& p, float* __restrict out, uint32_t n)
     {

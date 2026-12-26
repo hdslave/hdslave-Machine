@@ -78,6 +78,24 @@ Modeled L1 data misses rise from about 4–9 to 4–29 a callback. KIT (−0.2%)
 
 V2's last pass kept its sound to the bit: all 65 workloads have the same audio hash as the build before it, with 1.36% fewer instructions, 25.8% fewer data misses and 50.9% fewer instruction misses. It costs more in one place. Volume moved every 1, 2, 3, 7 or 15 frames cuts the block into short pieces, and that block takes 1.2% to 3.6% more. These are model counts too: no SP-16 was timed.
 
+## The drums' MD and AR (0.2.6)
+
+Each drum struck once at the start and again at block 128, 64-frame callbacks at 44.1 kHz over blocks 48–192. V1 is the same build's own.
+
+| Drum | Mean instructions, V1 | MD | AR | Peak, V1 | MD | AR |
+|---|---:|---:|---:|---:|---:|---:|
+| PUNCH KICK | 16,020 | 5,659 | 6,412 | 37,795 | 13,893 | 14,821 |
+| SNARE | 9,990 | 6,897 | 7,631 | 25,842 | 15,688 | 17,153 |
+| CLAP | 5,871 | 5,336 | 6,059 | 18,796 | 13,173 | 14,981 |
+| HI-HAT, closed | 3,012 | 5,176 | 5,055 | 37,817 | 8,868 | 9,137 |
+| CYM/BELL | 8,707 | 6,956 | 7,390 | 25,787 | 15,882 | 16,734 |
+| FM DRUM | 15,105 | 7,963 | 12,638 | 34,784 | 17,785 | 26,984 |
+| KIT, all eight slots | 67,273 | 46,854 | 54,030 | 205,926 | 110,394 | 124,915 |
+
+Every MD and AR drum peaks below its V1. The closed hat's mean is higher because it rings longer than V1's, which is over in a few milliseconds; AR's clap is 3% higher too. With every slot struck, modeled L1 data misses rise from 9 to 19 (MD) and 13 (AR) a callback.
+
+V1 costs what it did in 0.2.5: its nine struck workloads changed by at most 0.1% in the mean and 0.6% at the peak. These are model counts: no SP-16 was timed.
+
 ## Reproducing the comparison
 
 Use the [SP-16 build instructions](../README.md#sp-16) and the GCC 11.4.0 image. In a checkout of the previous local commit `792153f`, build with `make sp16` and save its CLAP as `build/previous.clap` in the new checkout. On the host, extract the released CLAP for the compatibility test.

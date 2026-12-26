@@ -404,15 +404,17 @@ void addShared (Plugin& p, ui::Group group, ui::Role role, uint32_t id, uint8_t 
 // Data A-J a machine uses, as rows (`slot` -1 the main machine's).
 void addData (Plugin& p, uint8_t kind, int slot, ui::Group group, uint8_t machineKind)
 {
-    // FM TONE's first engine has one ratio for both Bs.
-    const bool oneB = kind == fmTone && p.values[paramIndex (ParamId::dataJ)].load (std::memory_order_relaxed) < 0.5f;
+    // Data I is not V1's: FM DRUM's FDBK, and FM TONE's RATIO B2 (V1 has one ratio for both Bs).
+    const float engine = p.values[paramIndex (slot >= 0 ? kitDataId ((uint32_t) slot, 9) : dataId (9))].load (std::memory_order_relaxed);
+    const bool first = (kind == fmTone || kind == efm) && dataValue (dataSpec (kind, 9), engine) < 1.0f;
+    const bool oneB = first && kind == fmTone;
     for (uint32_t k = 0; k < dataCount; ++k)
     {
         const DataSpec& d = dataSpec (kind, k);
         if (! d.used()) continue;
         const uint32_t id = slot >= 0 ? kitDataId ((uint32_t) slot, k) : dataId (k);
         addRow (p, id, group, ui::Role::Data, (uint8_t) k, oneB && k == 3 ? "RATIO B" : d.name, d.steps, d.bipolar() || d.unit == Unit::semis, d.def, machineKind, kind);
-        if (oneB && k == 8) std::snprintf (p.model.rows[p.model.rowCount - 1].text, sizeof (ui::Row::text), "-");
+        if (first && k == 8) std::snprintf (p.model.rows[p.model.rowCount - 1].text, sizeof (ui::Row::text), "-");
     }
 }
 

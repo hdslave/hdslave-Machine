@@ -401,7 +401,8 @@ inline void looped (float* out, const uint32_t* p, const float* wave, const floa
 }
 
 // The 23-tap halfband filter that takes the doubled rate down: flat to 18 kHz of 48, 54 dB down from 30.
-inline void halve (State& s, const float* in, float* out, uint32_t n)
+template <class Past>
+inline void halve (Past& s, const float* in, float* out, uint32_t n)
 {
     using namespace simd;
     constexpr float taps[6] = { 0.31396919f, -0.093640393f, 0.044624977f, -0.022048646f, 0.009917095f, -0.0037966834f };

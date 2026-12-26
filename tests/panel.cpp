@@ -156,8 +156,8 @@ int main (int argc, char** argv)
     assert (redraws && page == 0);
     frame ("fm");
     {
-        // ENGINE set by the host under an open page: FM TONE's RATIO B1 and B2 read differently though they
-        // have not moved. frame() holds the partial redraw to the whole one.
+        // ENGINE set by the host under an open page: FM TONE's RATIO B1 and B2 and FM DRUM's FDBK read differently though
+        // they have not moved. frame() holds the partial redraw to the whole one.
         static clap_event_param_value set {};
         auto host = [&] (uint32_t id, double v) {
             set = {{sizeof (set), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, id, nullptr, -1, -1, -1, -1, v};
@@ -166,7 +166,16 @@ int main (int argc, char** argv)
             available = 1000;
             params->flush (p, &one, &out);
         };
-        for (double engine : {0., 1., 0.}) host (ParamId::dataJ, engine), frame();
+        for (int machine : {(int) efm, (int) fmTone})
+        {
+            host (ParamId::machine, machine);
+            frame();
+            for (double engine : {0., .5, 1., 0.}) host (ParamId::dataJ, engine), frame();
+        }
+        host (ParamId::machine, kit);
+        host (kitId (0, ParamId::kitMachine), slotIndexOf (efm));
+        frame();
+        for (double engine : {0., .5, 1., 0.}) host (kitDataId (0, 9), engine), frame();
         assert (presets->from_location (p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "default"));
         frame();
         marks = 0;
