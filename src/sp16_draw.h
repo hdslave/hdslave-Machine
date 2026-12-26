@@ -14,7 +14,7 @@ const char* dataName (int voice, unsigned index)
 {
     // Same order as dataSpec(). Slot rows use their own voice's labels.
     static constexpr const char* data[][dataCount] = {
-        {"Algorithm", "Ratio C", "Ratio A", "Ratio B", "Harmonics", "Detune", "Feedback", "Mix"},
+        {"Algorithm", "Ratio C", "Ratio A", "Ratio B1", "Harmonics", "Detune", "Feedback", "Mix", "Ratio B2", "Engine"},
         {"Tune", "Decay", "Sweep", "Sweep time", "Click", "Drive", "FM", "Noise"},
         {"Tune", "Tone decay", "Noise decay", "Snappy", "Body", "Filter", "Drive"},
         {"Bursts", "Spread", "Decay", "Tone", "Filter", "Room"},
@@ -44,6 +44,7 @@ const char* controlName (int voice, const Row& row)
         "Attack", "Hold", "Decay", "Release", "Drive", "Volume", "Speed", "Depth", "Wave", "Target"
     };
     static_assert (std::size (common) == ParamId::lfoDest - ParamId::fmAAttack + 1);
+    if (!std::strcmp (row.name, "RATIO B")) return "Ratio B"; // the first engine's one ratio for both
     if (row.role == Role::Data)
         if (auto name = dataName (voice, row.data)) return name;
     if (row.id >= ParamId::fmAAttack && row.id <= ParamId::lfoDest) return common[row.id - ParamId::fmAAttack];
@@ -251,11 +252,24 @@ void header (Raster& r, const Plugin& p, const Fields& f)
     }
 }
 
-// The layout supplies positions only. The engine supplies the actual connections.
-void routing (Raster& r, Rect b, int choice, bool small, Ink base)
+bool firstEngine (const Plugin& p) { return valueOf (p, ParamId::dataJ) < .5f; }
+
+// The layout supplies positions only. The engine supplies the actual connections. `first`: FM TONE's first engine.
+void routing (Raster& r, Rect b, int choice, bool first, bool small, Ink base)
 {
     struct Node { int x, y; };
-    static constexpr Node layout[][4] = {
+    static constexpr Node layouts[][4] = {
+        {{30,76}, {30,36}, {72,47}, {72,15}},
+        {{29,68}, {29,26}, {71,68}, {71,26}},
+        {{20,68}, {50,26}, {80,68}, {50,68}},
+        {{26,77}, {54,56}, {54,35}, {54,14}},
+        {{24,77}, {52,56}, {72,35}, {34,14}},
+        {{29,68}, {29,26}, {71,68}, {71,26}},
+        {{34,68}, {15,28}, {85,68}, {66,28}},
+        {{22,68}, {22,26}, {80,47}, {51,47}}
+    };
+    static_assert (std::size (layouts) == std::size (fm::algorithms));
+    static constexpr Node firstLayouts[][4] = {
         {{50,77}, {50,56}, {50,35}, {50,14}},
         {{50,76}, {50,46}, {32,16}, {68,16}},
         {{50,76}, {28,46}, {72,46}, {72,16}},
@@ -265,21 +279,23 @@ void routing (Raster& r, Rect b, int choice, bool small, Ink base)
         {{50,70}, {20,32}, {50,32}, {80,32}},
         {{17,48}, {39,48}, {61,48}, {83,48}}
     };
-    static_assert (std::size (layout) == std::size (algorithms));
-    const auto& algo = algorithms[choice];
+    static_assert (std::size (firstLayouts) == std::size (algorithms));
+    const auto& now = fm::algorithms[choice];
+    const uint8_t* mods = first ? algorithms[choice].mods : now.mods;
+    const int heard = first ? algorithms[choice].heard : now.direct[0] | now.direct[1] | now.shaped[0] | now.shaped[1];
     const int cx = b.x + b.w / 2, bottom = b.y + b.h - 12;
     const int hw = small ? 14 : 19, hh = small ? 8 : 11;
     Node nodes[4];
     for (int i = 0; i < 4; ++i)
     {
-        const auto& n = layout[choice][i];
+        const auto& n = (first ? firstLayouts : layouts)[choice][i];
         nodes[i] = {b.x + n.x * b.w / 100, b.y + n.y * b.h / 100};
     }
     for (int i = 0; i < 4; ++i)
     {
         auto dest = nodes[i];
         for (int j = 0; j < 4; ++j)
-            if (algo.mods[i] & (1 << j))
+            if (mods[i] & (1 << j))
             {
                 auto src = nodes[j];
                 const int mid = (src.y + dest.y) / 2;
@@ -287,7 +303,7 @@ void routing (Raster& r, Rect b, int choice, bool small, Ink base)
                 r.box (std::min (dest.x, src.x) - 1, mid - 1, std::abs (dest.x - src.x) + 2, 2, lilac);
                 r.box (dest.x - 1, mid, 2, dest.y - mid, lilac);
             }
-        if (algo.heard & (1 << i))
+        if (heard & (1 << i))
         {
             r.box (dest.x - 1, dest.y, 2, bottom - dest.y + 1, ice);
             r.box (std::min (dest.x, cx) - 1, bottom - 1, std::abs (dest.x - cx) + 2, 2, ice);
@@ -295,13 +311,13 @@ void routing (Raster& r, Rect b, int choice, bool small, Ink base)
     }
     r.box (cx - 1, bottom, 2, 6, ice);
     for (int i = 0; i < 4; ++i) r.box (cx - 4 + i, bottom + 4 + i, 8 - 2 * i, 1, ice);
-    auto fb = nodes[3];
+    auto fb = nodes[first ? 3 : now.feedback];
     r.frame (fb.x + 4, fb.y - hh - 3, hw + 6, hh + 8, lilac);
     r.frame (fb.x + 5, fb.y - hh - 2, hw + 4, hh + 6, lilac);
     for (int i = 0; i < 4; ++i)
     {
         static constexpr const char* ops[] = {"C", "A", "B1", "B2"};
-        const bool carrier = algo.heard & (1 << i);
+        const bool carrier = heard & (1 << i);
         const auto n = nodes[i];
         rounded (r, n.x - hw, n.y - hh, hw * 2, hh * 2, carrier ? ice : lilac, base);
         center (r, n.x, n.y, ops[i], night, small ? face15 : face18);
@@ -358,7 +374,7 @@ void browser (Raster& r, const Plugin& p)
     const bool slot = a.menu == Menu::Slots;
     const Row* row = a.menu == Menu::Choices ? selectedRow (p) : nullptr;
     const int current = row ? position (row->value, row->steps - 1) : slot ? slotIndexOf (a.voice) : a.kind;
-    const bool fm = row && a.kind == fmTone && row->id == ParamId::dataA;
+    const bool routes = row && a.kind == fmTone && row->id == ParamId::dataA;
     char title[48];
     if (slot) std::snprintf (title, sizeof title, "Choose voice for slot %d", p.slotPicked + 1);
     else if (row && row->role == Role::FilterType) std::snprintf (title, sizeof title, "Filter type");
@@ -366,7 +382,7 @@ void browser (Raster& r, const Plugin& p)
     else if (row && row->role == Role::LfoDest) std::snprintf (title, sizeof title, "LFO destination");
     else std::snprintf (title, sizeof title, "%s", row ? controlName (a.voice, *row) : "Choose machine");
     label (r, 12, 26, title, white, face24);
-    if (fm)
+    if (routes)
     {
         rounded (r, 275, 21, 12, 12, lilac);
         label (r, 295, 26, "Modulator", soft, face18);
@@ -391,7 +407,7 @@ void browser (Raster& r, const Plugin& p)
         if (on) rounded (r, b.x + 2, b.y + 2, b.w - 4, b.h - 4, accent);
         const int inset = on ? 4 : 2;
         rounded (r, b.x + inset, b.y + inset, b.w - 2 * inset, b.h - 2 * inset, base, on ? accent : night);
-        if (fm) routing (r, {b.x, b.y + 2, b.w, b.h - 5}, i, true, base);
+        if (routes) routing (r, {b.x, b.y + 2, b.w, b.h - 5}, i, firstEngine (p), true, base);
         else if (row)
         {
             const auto& q = paramAt (paramIndex (row->id));
@@ -421,14 +437,14 @@ void browser (Raster& r, const Plugin& p)
             insignia (r, cx, b.y + (slot ? 41 : 26), k, slot ? artwork::Slot : artwork::Machine);
             center (r, cx, cy + (slot ? 30 : 19), titles[k], on ? accent : white, slot ? face24 : face20);
         }
-        if (fm || !row)
+        if (routes || !row)
         {
             char num[12];
-            std::snprintf (num, sizeof num, "%02u", unsigned (fm ? i + 1 : (slot ? slotKinds[i] : i) + 1));
+            std::snprintf (num, sizeof num, "%02u", unsigned (routes ? i + 1 : (slot ? slotKinds[i] : i) + 1));
             if (!row) label (r, b.x + 10, b.y + 17, num, night, face15);
             label (r, b.x + 10, b.y + 16, num, on ? accent : soft, face15);
         }
-        if (i == current) checkmark (r, b.x + b.w - 24, b.y + (fm ? b.h - 17 : 15));
+        if (i == current) checkmark (r, b.x + b.w - 24, b.y + (routes ? b.h - 17 : 15));
     }
 }
 
@@ -568,7 +584,7 @@ void plot (Raster& r, const Plugin& p)
     if (a.kind == fmTone && a.tab == Tab::Voice)
     {
         int i = position (Fields (p).rows[0]->value, 7);
-        routing (r, {4, top + 32, 228, 157}, i, false, panel);
+        routing (r, {4, top + 32, 228, 157}, i, firstEngine (p), false, panel);
         char number[] = "1";
         number[0] += i;
         label (r, 19 + measure (face18, title), top + 17, number, ice, face18);

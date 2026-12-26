@@ -510,7 +510,8 @@ uint32_t render (const void* plugin, const sixteen_screen_surface_t* surface, bo
             {
                 const Row& row = *f.rows[i];
                 const Row& old = prev.rows[f.rows[i] - m.rows];
-                if (!full && old.id == row.id && old.value == row.value) continue;
+                // ENGINE changes how another row reads without moving it: its name and text count too.
+                if (!full && old.id == row.id && old.value == row.value && !std::strcmp (old.name, row.name) && !std::strcmp (old.text, row.text)) continue;
                 Rect b = fieldRect (f, i);
                 const int bank = f.bankAt (a.tab, i);
                 const int knob = a.page == firstPage (p) + bank ? i - bank * (a.tab == Tab::Env ? 4 : 6) : -1;

@@ -16,9 +16,9 @@
 
 #ifndef MACHINE_VERSION
 #if MACHINE_SP16
-#define MACHINE_VERSION "0.2.4-sp16.1"
+#define MACHINE_VERSION "0.2.5-sp16.1"
 #else
-#define MACHINE_VERSION "0.2.4"
+#define MACHINE_VERSION "0.2.5"
 #endif
 #endif
 
@@ -50,7 +50,7 @@ inline bool tonal (uint8_t k) { return k == fmTone || k == terrain || k == phase
 inline bool struck (uint8_t k) { return k == modal || k == pluck; }
 inline bool drum (uint8_t k) { return (k >= bd && k <= gnd) || k == kick; } // KICK: one at a time, but on the note
 constexpr int kickBaseKey = 36; // KICK on its own: PITCH at C2 (a drum track's first pad), the note moving it from there
-constexpr uint32_t dataCount = 10; // Data A-J: I and J only for machines with more than eight (KICK)
+constexpr uint32_t dataCount = 10; // Data A-J: I and J only for machines with more than eight (FM TONE and KICK)
 constexpr int slotBaseKey = 48; // a pitched machine in a KIT slot plays C3, moved by its TUNE
 constexpr uint32_t kitSlots = 8;
 constexpr int kitFirstKey = 36; // KIT: slot 1's note; every pad plays slot pad mod 8, in every bank (playKey below)
@@ -95,6 +95,7 @@ inline const char* const hhModes[] = { "CLOSED", "OPEN" };
 inline const char* const cycbModes[] = { "CY", "CB" };
 inline const char* const gndSources[] = { "SINE", "NOISE", "IMPULSE" };
 inline const char* const surfaces[] = { "RIPPLE", "SADDLE", "LATTICE", "DUNE", "KNOT", "CRATER" };
+inline const char* const fmEngines[] = { "V1", "V2" };
 inline const char* const masks[] = { "ALL", "1/2", "2/3", "3/4", "5/8", "RND 50", "RND 25", "EUCLID" };
 constexpr float countDef (int value, int lo, int hi) { return (float) (value - lo) / (float) (hi - lo); }
 
@@ -123,15 +124,18 @@ constexpr float ratioDef (float r)
 
 // Each machine's Data A-H (unused ones none). Defaults make a good sound of each.
 inline constexpr DataSpec dataSpecs[kindCount][dataCount] = {
-    { // FM TONE: four operators (C, A, B1, B2) in one of eight algorithms
+    { // FM TONE: four operators (C, A, B1, B2) in one of eight algorithms. ENGINE: V2 is fm.h's; V1 the one up to
+      // 0.2.4, where RATIO B1 sets both Bs. Its projects have 0 there, so they stay on it.
       { "ALGO", Unit::count, 1, 8, Curve::linear, 2.0f / 7.0f, 8, nullptr },
       { "RATIO C", Unit::ratio, 0, 0, Curve::linear, ratioDef (1.0f), ratioCount, nullptr },
-      { "RATIO A", Unit::ratio, 0, 0, Curve::linear, ratioDef (2.0f), ratioCount, nullptr },
-      { "RATIO B", Unit::ratio, 0, 0, Curve::linear, ratioDef (1.0f), ratioCount, nullptr },
+      { "RATIO A", Unit::ratio, 0, 0, Curve::linear, ratioDef (1.0f), ratioCount, nullptr },
+      { "RATIO B1", Unit::ratio, 0, 0, Curve::linear, ratioDef (1.0f), ratioCount, nullptr },
       { "HARM", Unit::bipolar, 0, 1, Curve::linear, 0.5f, 0, nullptr },
       { "DETUNE", Unit::unit, 0, 1, Curve::linear, 0.15f, 0, nullptr },
       { "FDBK", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
-      { "MIX", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr } },
+      { "MIX", Unit::unit, 0, 1, Curve::linear, 0.0f, 0, nullptr },
+      { "RATIO B2", Unit::ratio, 0, 0, Curve::linear, ratioDef (2.0f), ratioCount, nullptr },
+      { "ENGINE", Unit::choice, 0, 0, Curve::linear, 1.0f, 2, fmEngines } },
     { // BD: a swept sine, a click, drive, FM and noise
       { "TUNE", Unit::hz, 28, 140, Curve::exp, 0.4f, 0, nullptr },
       { "DECAY", Unit::seconds, 0, 0, Curve::linear, 0.65f, 0, nullptr },
@@ -318,7 +322,7 @@ enum : uint32_t
     filterFreq, filterReso, filterType, filterEnv, filterAttack, filterDecay,    // 17-22
     ampAttack, ampHold, ampDecay, ampRelease, ampDrive, volume,                  // 23-28
     lfoSpeed, lfoDepth, lfoWave, lfoDest,                                        // 29-32
-    dataI, dataJ,                                                                // 33-34 (KICK's ninth and tenth)
+    dataI, dataJ,                                                                // 33-34 (FM TONE's and KICK's ninth and tenth)
     sharedEnd,
     // KIT: slot s (0-7) at kitBase + s * kitStride: its machine, Data A-H, level, pan, then Data I and J.
     kitBase = 100, kitStride = 16,
@@ -427,8 +431,8 @@ struct ParamTable
         add (lfoDepth, "LFO Depth", "DEPTH", "LFO", -1, 1, 0.0f, ParamKind::continuous, Text::signedUnit);
         add (lfoWave, "LFO Wave", "WAVE", "LFO", 0, 4, 0, ParamKind::choice, Text::choice, lfoWaves);
         add (lfoDest, "LFO Dest", "DEST", "LFO", 0, 10, 0, ParamKind::choice, Text::choice, lfoDests);
-        add (dataI, "Data I", nullptr, "Machine", 0, 1, 0.0f, ParamKind::continuous, Text::data);
-        add (dataJ, "Data J", nullptr, "Machine", 0, 1, 0.0f, ParamKind::continuous, Text::data);
+        add (dataI, "Data I", nullptr, "Machine", 0, 1, dataSpec (fmTone, 8).def, ParamKind::continuous, Text::data);
+        add (dataJ, "Data J", nullptr, "Machine", 0, 1, dataSpec (fmTone, 9).def, ParamKind::continuous, Text::data);
         for (uint32_t s = 0; s < kitSlots; ++s)
         {
             std::snprintf (kitModules[s], sizeof (kitModules[s]), "Kit %u", s + 1);

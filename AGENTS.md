@@ -48,6 +48,7 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
   - Their contract is `ui/machine_ui.h`.
 - **The screen glue** is built in when `ui/` exists. `make UI_DIR=…` builds against another copy.
 - **Machine names.** `kindNames` and `slotNames` (`src/params.h`), `machineNames` (`ui/kinds.h`), `labels` (`ui/machine_ui.cpp`) and `titles` (`src/sp16_draw.h`) say the same names, and `mac-clap/` has copies of the first three. `tools/emblems.py` draws the FM TONE and PHASEBEND emblems in the chrome of the generated masters.
+- **FM TONE has two engines.** `src/fm.h` is V2, `renderFm` in `src/engine.h` V1. Every project up to 0.2.4 has 0 in Data J (ENGINE), so V1 must never change: the `v1-algorithm-N` fingerprints hold it. `mac-clap/src/fm.h` is a copy of `src/fm.h`; `renderFm2` and the presets are copied too.
 - **Fixed positions.** Machine numbers and KIT slot layouts are positional forever: append only.
   - Machine knobs are the fixed slots Data A-J, whose text changes per machine, because hosts don't re-read parameter names.
 - A machine change resets Data to that machine's defaults, through output param events.

@@ -29,7 +29,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). For the SP-16 version see [the build and touchscreen guide](#sp-16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.4). Switch between 18 distinct synthesis and percussion engines on the fly:
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.5). Switch between 18 distinct synthesis and percussion engines on the fly:
 
 - **FM TONE:** an 8-voice, four-operator FM synthesizer with 8 algorithms and dedicated modulator envelopes.
 - **Seven drum machines:** PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL, FM DRUM, and RAW TONE.
@@ -41,7 +41,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.4-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.5-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
@@ -60,7 +60,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.4-sp16.1-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.5-sp16.1-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The contents of the ZIP, `Machine.clap` and the `Machine` folder with the guide and licences, are dragged into the stick's `Plugins` folder. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -91,7 +91,7 @@ You may use these plug-ins to make, perform, record and sell music, including pa
 
 ## Machines
 
-MACHINE picks one. Data A–H (and for RESO KICK also I and J) then mean what that machine says. A new machine sets its
+MACHINE picks one. Data A–H (and for FM TONE and RESO KICK also I and J) then mean what that machine says. A new machine sets its
 Data to its own defaults (a good sound of it), and the host is told. A saved project or a preset keeps the Data it had.
 
 Going to KIT and back to the machine you left keeps its Data. A saved project remembers that machine; after a preset,
@@ -100,7 +100,7 @@ whatever the machine: CLAP lets a plug-in change its defaults only while it is o
 
 | Machine | A | B | C | D | E | F | G | H |
 |---|---|---|---|---|---|---|---|---|
-| FM TONE | ALGO (1–8) | RATIO C | RATIO A | RATIO B | HARM ± | DETUNE | FDBK | MIX |
+| FM TONE | ALGO (1–8) | RATIO C | RATIO A | RATIO B1 | HARM ± | DETUNE | FDBK | MIX |
 | PUNCH KICK | TUNE | DECAY | SWEEP | SWP TIME | CLICK | DRIVE | FM | NOISE |
 | SNARE | TUNE | TONE DEC | NOIS DEC | SNAPPY | BODY | FILTER | DRIVE | – |
 | CLAP | BURSTS (1–8) | SPREAD | DECAY | TONE | FILTER | ROOM | – | – |
@@ -118,7 +118,7 @@ whatever the machine: CLAP lets a plug-in change its defaults only while it is o
 | ORGAN | 16' | 5 1/3' | 8' | 4' | 2 2/3' | 2' | 1 3/5' | 1 1/3' |
 | RESO KICK | PITCH | BEND | TIME | DECAY | ATTACK | COLOUR | PULSE | DRIVE |
 
-RESO KICK's Data I is TONE and its Data J is ACCENT.
+FM TONE's Data I is RATIO B2 and its Data J is ENGINE (V1 / V2). RESO KICK's are TONE and ACCENT.
 
 **Names.** 0.2.4 names each machine by its part, and by how it makes the sound where two share one. Numbers, presets and
 saved projects are unchanged.
@@ -138,11 +138,48 @@ saved projects are unchanged.
 
 **FM TONE**
 - **Operators:** C, A, B1 and B2.
-  - RATIO C, A and B set their frequencies against the note; B1 and B2 share RATIO B.
-  - DETUNE moves A up and the Bs down by up to 25 cents.
-  - HARM bends the carrier's wave (+) or the modulators' (−) toward richer shapes.
-  - FDBK feeds B2 back into itself.
-- **Algorithms** (who modulates whom):
+  - RATIO C, A, B1 and B2 (Data I) set their frequencies against the note.
+  - DETUNE moves A up and B2 down: slightly up to the middle, then further and further.
+  - HARM adds partials to C (−) or to A and B1 (+), in 26 steps with everything between: a saw built up to its eighth
+    partial and thinned out again, a square, then bell-like sets. The middle is plain sines.
+  - FDBK sends one operator, the one with the loop, back into itself: a saw around 40 of 127, noise from about 80.
+- **Algorithms** (who modulates whom). MIX goes from X to Y:
+
+  | ALGO | Modulation | X | Y | Loop |
+  |---|---|---|---|---|
+  | 1 | A → C, B2 → B1 → C | C | B1 | A |
+  | 2 | A → C, B2 → B1 | C | B1 | B2 |
+  | 3 | A → C, B1 and B2 | C + B2 | B1 | A |
+  | 4 | B2 → B1 → A → C | C | A | B2 |
+  | 5 | B2 → B1, B1 + B2 → A → C | C | A | B1 |
+  | 6 | A + B2 → C and B1 | C | B1 | A |
+  | 7 | A → C, B2 → B1 | C + A | B1 + B2 | A |
+  | 8 | A → C | C + B2 | B1 | B1 |
+
+  In 7, A and B2 are heard through their own envelope and level; in 8, B1 and B2 are.
+- **FM ENV** (eight more parameters, FM TONE's alone) shapes the modulators' levels:
+  - A's envelope sets A's level; B's sets B1 and B2's.
+  - Each rises over ATK, falls to END over DEC and stays there.
+  - A LEV is how deep A goes. B LEV raises B1 over its first third, hands over to B2 in the second and brings B1 back
+    beside it in the last.
+- **Sound:** the operators and AMP DRIVE run at twice the host's rate, with DRIVE before the filter. A tone that would
+  fold back past hearing gives way instead.
+- **ENGINE** (Data J): V2 is all of the above and what a new FM TONE and the presets play. V1 is FM TONE as it was up to
+  0.2.4. A project saved with it opens on V1 and sounds the same to the last bit; turn ENGINE to V2 to hear it on the
+  new one. In V1 one RATIO B sets both Bs, HARM bends C at + and the others at −, and only B2 has the loop.
+
+- **Where V2 comes from:** the operators, the eight routes, what each control does, 48 kHz phase modulation and the order
+  (FM, overdrive, filter, amp) follow Elektron's
+  [Digitone Keys manual](https://www.elektron.se/support-downloads/digitone-keys), its
+  [article on HARM](https://support.elektron.se/support/solutions/articles/43000566560) and
+  [Sound On Sound's review](https://www.soundonsound.com/reviews/elektron-digitone). HARM's partials are read off the
+  drawing of the 26 waves in the manual.
+- **What is inferred,** by measurement and choice, not taken from the instrument: how deep a level of 127 modulates
+  (1.5 turns), FDBK's curve between the two points the manual names, DETUNE's curve, how far a tone may reach before it
+  gives way, and the two carriers' share in algorithm 3. It has not been compared with a recording of the hardware.
+
+  <details>
+  <summary>V1's algorithms</summary>
 
   | ALGO | Modulation | Heard |
   |---|---|---|
@@ -155,11 +192,8 @@ saved projects are unchanged.
   | 7 | (A + B1 + B2) → C | C |
   | 8 | none | all four |
 
-- **MIX** blends C's output with the other heard operators (or, where only C is heard, A's).
-- **FM ENV** (eight more parameters, FM TONE's alone) shapes the modulators' levels:
-  - A's envelope sets A's level; B's sets B1 and B2's.
-  - Each rises over ATK, falls to END over DEC and stays there.
-  - LEV is how deep it goes.
+  MIX blends C's output with the other heard operators (or, where only C is heard, A's).
+  </details>
 
 **The drums**
 - One hit at a time: a new one chokes the last over 3 ms.
@@ -335,6 +369,8 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 - parameters, their ids and text;
 - state and the 37 presets;
 - FM TONE's pitch, ratios, bend, sustain and release, velocity, FM ENV, the eight algorithms and polyphony;
+- FM TONE's V2: HARM's and FDBK's partials, what folds back on a bright high note, no offset from detuned operators,
+  and the same output at any block size in every algorithm; projects from before it opening on V1, unchanged;
 - every drum machine sounding, ending and choking;
 - the second barrage on the note (by zero crossings or by period), ending once let go, and RESO KICK's octaves and
   ACCENT;
@@ -370,7 +406,7 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 It also writes demo renders to `build/demo/`.
 
-**`tests/fingerprint.cpp`** hashes every output sample of 102 fixed scenarios against `tests/fingerprint.txt`. Work
+**`tests/fingerprint.cpp`** hashes every output sample of 110 fixed scenarios against `tests/fingerprint.txt`. Work
 meant to keep the sound must leave them as they are; `make fingerprint-update` records a meant change.
 
 **MPC build cost** from `tools/bench.sh` using Callgrind over four seconds per patch at 48 kHz. The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.
@@ -390,6 +426,10 @@ meant to keep the sound must leave them as they are; `make fingerprint-update` r
 | PLUCK with eight voices | 139,290 | 2.90% |
 | PHASEBEND with eight voices | 143,267 | 2.98% |
 | MALLET with eight voices | 156,502 | 3.26% |
+
+The two FM TONE rows are V1's, from before 0.2.5. V2 has not been through Callgrind yet. Counted on an Apple ARM64 core
+against V1, the same FM Keys triad takes 1% more instructions and no more cycles. Eight held voices with FDBK on take
+7% more instructions; FDBK is what V2 spends most on, since each pair of samples waits for the one before.
 
 The page costs the audio thread nothing but a 128-sample copy a block. On the screen thread, a full repaint is about
 390,000 instructions (TERRAIN's surface about 480,000), so 0.2–0.3 ms on the MPC. The plug-in asks for at most 30

@@ -9,7 +9,6 @@
 // the per-voice coefficient cache answers to (count its instructions per 128 samples against organ's).
 #include "../src/machine.cpp"
 
-#include <cctype>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -39,12 +38,9 @@ int main (int argc, char** argv)
     else if (mode == "kit")
         values = { { machine::ParamId::machine, 8 }, { filterFreq, 0.85 }, { filterReso, 0.3 } };
     int kind = -1;
+    const char* const modes[] = { "terrain", "phase", "vox", "modal", "pluck", "gendy", "pulsar", "organ", "kick" }; // the code's names, not the screen's
     for (int k = 9; k < machine::kindCount; ++k)
-    {
-        std::string name = machine::kindNames[k];
-        for (auto& c : name) c = (char) std::tolower ((unsigned char) c);
-        if (name == mode) kind = k;
-    }
+        if (mode == modes[k - 9]) kind = k;
     if (mode == "flood") kind = machine::organ; // a cached machine held, as organ holds it, a frame a block
     if (kind >= 0) values = { { machine::ParamId::machine, (double) kind }, { filterFreq, 0.8 }, { filterReso, 0.3 } };
 

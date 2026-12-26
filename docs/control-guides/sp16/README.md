@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.4-sp16.1** · 18 engines · 37 presets · 8 kit slots
+**0.2.5-sp16.1** · 18 engines · 37 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -35,11 +35,21 @@ The host controls which knob bank is active and can override a request from Mach
 
 ### Compare FM routings
 
-On **FM Tone**, tap the **Algorithm** value. Read each diagram from top to bottom. Violet operators modulate others. Cyan operators feed the output. The loop on B2 shows feedback.
+On **FM Tone**, tap the **Algorithm** value. Read each diagram from top to bottom. Violet operators modulate others. Cyan operators feed the output. The loop marks the operator that feeds back into itself.
 
 ![Eight FM algorithms and their output paths](algorithms.png)
 
-Try **3** to hear two modulation paths meet at C, then **8** to hear the operators in parallel. **FM ENV** shapes A on bank 1 and B1 and B2 together on bank 2.
+Try **1** to hear two modulation paths meet at C, then **8** to hear operators side by side. **Mix** moves between the two outputs. **FM ENV** shapes A on bank 1 and B1 and B2 together on bank 2.
+
+| Control | What it does |
+| --- | --- |
+| Ratio C, A, B1, B2 | Tune each operator against the note. Whole numbers sound harmonic, others bell-like or metallic. |
+| Harmonics | Left adds partials to C, right to A and B1. The middle is plain sines. |
+| Detune | Moves A and B2 apart: a slow drift in the lower half, clearly out of tune above it. |
+| Feedback | Turns the looped operator into a saw around 40, and into noise from about 80. |
+| Engine | **V2** is the current sound. **V1** is FM Tone as it was up to 0.2.4. |
+
+Projects made with an older version open on **V1** and sound as they did. Set **Engine** to **V2** to hear them on the new one.
 
 ### Move two controls together
 

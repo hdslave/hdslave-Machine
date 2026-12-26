@@ -59,6 +59,25 @@ Over 2,610 paired callbacks, instructions fell from 53,889,946 to 45,287,214 (15
 - The comparison now chooses the note pattern and duration from each loaded preset's actual engine. Against the .4 release, all 1,243,950 stereo frames matched bit for bit in 18,090 callbacks at 44.1, 48 and 96 kHz. Processing status, redraw requests, 3,672 host parameter reports, 53,376 parameter values and 384 animated panel draws including dirty rectangles matched.
 - The DriftOS ARM host harness transferred all 36 factory presets both ways with identical 1,132-byte state and all 139 values. The four-track audio render matched the release byte for byte. The SP-16 SDK reported 43 passes, zero failures and zero warnings.
 
+## FM TONE's V2 (0.2.5)
+
+V2 takes fewer instructions than V1, which it replaces for new sounds. The same 64-frame callbacks at 44.1 kHz, V1 in the build before it and V2 in 0.2.5:
+
+| Workload | Mean instructions, V1 → V2 | | Peak, V1 → V2 | |
+|---|---:|---:|---:|---:|
+| One default voice | 93,783 → 65,454 | −30.2% | 93,783 → 65,454 | −30.2% |
+| FM Keys triad | 41,840 → 38,127 | −8.9% | 41,840 → 39,419 | −5.8% |
+| Eight busy voices held | 138,230 → 117,626 | −14.9% | 139,401 → 118,780 | −14.8% |
+| Chord replacement | 140,926 → 120,047 | −14.8% | 302,696 → 268,195 | −11.4% |
+| Two chords 12 frames apart | 141,097 → 120,400 | −14.7% | 328,737 → 321,012 | −2.3% |
+| Repeated chords | 165,783 → 143,268 | −13.6% | 335,099 → 327,266 | −2.3% |
+| Cutoff every block | 140,929 → 120,317 | −14.6% | 142,735 → 122,166 | −14.4% |
+| Filter bypassed | 112,279 → 83,968 | −25.2% | 116,825 → 88,528 | −24.2% |
+
+Modeled L1 data misses rise from about 4–9 to 4–29 a callback. KIT (−0.2%) and ORGAN (+0.1%) stay where they were.
+
+V2's last pass kept its sound to the bit: all 65 workloads have the same audio hash as the build before it, with 1.36% fewer instructions, 25.8% fewer data misses and 50.9% fewer instruction misses. It costs more in one place. Volume moved every 1, 2, 3, 7 or 15 frames cuts the block into short pieces, and that block takes 1.2% to 3.6% more. These are model counts too: no SP-16 was timed.
+
 ## Reproducing the comparison
 
 Use the [SP-16 build instructions](../README.md#sp-16) and the GCC 11.4.0 image. In a checkout of the previous local commit `792153f`, build with `make sp16` and save its CLAP as `build/previous.clap` in the new checkout. On the host, extract the released CLAP for the compatibility test.

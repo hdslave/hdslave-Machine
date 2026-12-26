@@ -5,6 +5,7 @@
 #pragma once
 
 #include "dsp.h"
+#include "fm.h"
 #include "params.h"
 
 #include <algorithm>
@@ -17,7 +18,7 @@
 
 namespace machine
 {
-// FM TONE's algorithms. Operators: C 0, A 1, B1 2, B2 3. mods[t]: the operators (bits) that modulate t; heard: the
+// FM TONE's first engine (V1): its algorithms. Operators: C 0, A 1, B1 2, B2 3. mods[t]: the operators (bits) that modulate t; heard: the
 // operators that are heard. A modulator always has a higher number than what it modulates, so they are worked out
 // B2, B1, A, C.
 struct Algorithm
@@ -353,6 +354,11 @@ private:
     float driveGain = 1.0f, driveMakeup = 1.0f;
     bool driving = false;
     float fmAtk[2] {}, fmDec[2] {}, fmEnd[2] {}, fmLev[2] {};
+    float fmLevels[3] {}; // the second engine's: A, B1 and B2
+    // The second engine's too: what each voice's sub-block moves between and its filter's past, HARM's wave and MIX's two gains.
+    fm::State fmStates[voiceCount] {};
+    fm::Wave fmWave;
+    float mixFor = -1.0f, mixX = 1.0f, mixY = 0.0f, harmFor = 0.0f, harmBusy = 1.0f, feedFor = 0.0f, feedTurns = 0.0f;
     // The shared section's coefficients worked out again only when one of its parameters (or the rate) changed.
     bool sharedDirty = true;
     float cutoffBase = 0.0f, volumeBase = 1.0f;
@@ -361,7 +367,7 @@ private:
     {
         float pitchRatio, volumeNow, cutoffOct, reso, envOct, filterAttackStep, filterDecayCoef;
         float ampAttackStep, ampDecayCoef, ampReleaseCoef, driveGain, driveMakeup;
-        float fmAtk[2], fmDec[2], fmEnd[2], fmLev[2];
+        float fmAtk[2], fmDec[2], fmEnd[2], fmLev[2], fmLevels[3];
         uint32_t ampHoldFrames;
         uint8_t filterKind;
         bool ampInf, driving;
@@ -413,12 +419,14 @@ private:
         std::swap (s.ampHoldFrames, ampHoldFrames), std::swap (s.ampInf, ampInf);
         std::swap (s.driveGain, driveGain), std::swap (s.driveMakeup, driveMakeup), std::swap (s.driving, driving);
         std::swap (s.fmAtk, fmAtk), std::swap (s.fmDec, fmDec), std::swap (s.fmEnd, fmEnd), std::swap (s.fmLev, fmLev);
+        std::swap (s.fmLevels, fmLevels);
     }
     void keepSection (Voice& voice)
     {
         sections[&voice - voices] = { pitchRatio, volumeNow, cutoffOct, reso, envOct, filterAttackStep, filterDecayCoef,
                                       ampAttackStep, ampDecayCoef, ampReleaseCoef, driveGain, driveMakeup,
                                       { fmAtk[0], fmAtk[1] }, { fmDec[0], fmDec[1] }, { fmEnd[0], fmEnd[1] }, { fmLev[0], fmLev[1] },
+                                      { fmLevels[0], fmLevels[1], fmLevels[2] },
                                       ampHoldFrames, filterKind, ampInf, driving };
         voice.apart = true;
     }
@@ -427,6 +435,7 @@ private:
         const auto a = &to - voices, b = &from - voices;
         to = from;
         noteIds[a] = noteIds[b];
+        if (from.kind == fmTone) fmStates[a] = fmStates[b];
         if (from.kind != pluck) return;
         // The string, as far back as the copy reads in its two sub-blocks at most: a period, and a tenth for TENSION.
         const uint32_t mask = lineLength - 1, reach = (uint32_t) std::min ((float) lineLength, 1.1f * from.st[4] + 2.0f * (float) sub);
@@ -452,7 +461,7 @@ private:
         voice.ampStage = Voice::attack;
         voice.amp = 0.0f;
         voice.filterStage = Voice::attack;
-        if (kind == fmTone) voice.e[0] = voice.e[1] = 0.0f, voice.fmStage[0] = voice.fmStage[1] = 0;
+        if (kind == fmTone) voice.e[0] = voice.e[1] = 0.0f, voice.fmStage[0] = voice.fmStage[1] = 0, fmStates[&voice - voices] = {};
         if (kind == pulsar) voice.st[0] = 0.0f; // the first pulse at once
         if (kind == pluck) voice.write = 0, voice.st[0] = -1.0f; // its line is filled on its first sub-block
         if (kind == cp) voice.burst = 1, voice.nextBurst = 0, voice.e[1] = 0.0f;
@@ -589,6 +598,9 @@ private:
                 fmEnd[k] = v[base + 2];
                 fmLev[k] = v[base + 3] * v[base + 3] * fmIndexTurns;
             }
+            fmLevels[0] = v[fmALevel];
+            fm::levelsB (v[fmBLevel], fmLevels[1], fmLevels[2]);
+            for (auto& level : fmLevels) level *= level;
         }
         cutoffOct = cutoffBase + (dest == 1 ? 4.0f * l : 0.0f);
         volumeNow = volumeBase * lfoAmp;
@@ -600,7 +612,7 @@ private:
         const Patch& patch = voice.owns ? voice.own : voice.slot >= 0 ? slots[voice.slot] : main;
         const bool slow = boundary || voice.fresh; // where the slower changes happen: the grid, or the voice's start
         float buf[sub];
-        bool machineDone = false;
+        bool machineDone = false, driven = false; // driven: DRIVE is in its sound already
         if (patch.kind != voice.kind) // its sound is another machine's now (never expected): silent, and gone
         {
             if (subEnd) voice.on = false;
@@ -608,7 +620,10 @@ private:
         }
         switch (voice.kind)
         {
-            case fmTone: renderFm (voice, patch, buf, n, slow); break;
+            case fmTone:
+                if (patch.v[9] > 0.0f) renderFm2 (voice, patch, buf, n, slow, at), driven = true;
+                else renderFm (voice, patch, buf, n, slow);
+                break;
             case bd: machineDone = renderBd (voice, patch, buf, n); break;
             case sd: machineDone = renderSd (voice, patch, buf, n); break;
             case cp: machineDone = renderCp (voice, patch, buf, n); break;
@@ -671,7 +686,7 @@ private:
         const float fAtk = filterAttackStep, fDec = filterDecayCoef, aAtk = ampAttackStep, aDec = ampDecayCoef, aRel = ampReleaseCoef;
         const float dGain = driveGain, dMakeup = driveMakeup;
         const uint32_t holdFrames = ampHoldFrames;
-        const bool inf = ampInf, drv = driving;
+        const bool inf = ampInf, drv = driving && ! driven;
         const uint8_t fKind = filterKind;
         for (uint32_t i = 0; i < n; ++i)
         {
@@ -791,7 +806,50 @@ private:
         return shape > 0.0f ? dsp::sine (phase + dsp::turns (shape * 0.2f * s)) : s;
     }
 
-    // FM TONE: four sine operators in the algorithm ALGO, the modulators' levels from FM ENV A and B.
+    // FM TONE (fm.h).
+    void renderFm2 (Voice& voice, const Patch& p, float* out, uint32_t n, bool slow, uint32_t at)
+    {
+        fm::State& state = fmStates[&voice - voices];
+        const fm::Envelopes shape { fmAtk, fmDec, fmEnd };
+        fm::Settings set;
+        set.algorithm = std::min (7, std::max (0, (int) p.v[0] - 1));
+        set.index = fm::indexTurns * (0.6f + 0.4f * voice.velocity);
+        if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);
+        if (slow)
+        {
+            const float hz = voice.noteHz * pitchRatio, detune = fm::detuneRatio (p.knob[5]);
+            const float ratio[4] = { p.v[1], p.v[2] + detune, p.v[3], p.v[8] - detune };
+            for (int k = 0; k < 4; ++k) voice.fmInc[k] = dsp::step (hz * ratio[k], 0.5f * invRate);
+            if (mixFor != p.knob[7])
+            {
+                mixFor = p.knob[7];
+                mixX = mixFor < 1.0f ? std::cos (mixFor * 0.5f * dsp::pi) * fm::outLevel : 0.0f; // none at the end, not nearly
+                mixY = std::sin (mixFor * 0.5f * dsp::pi) * fm::outLevel;
+            }
+            const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
+            if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);
+            const float hzs[4] = { hz * ratio[0], hz * ratio[1], hz * ratio[2], hz * ratio[3] };
+            const float busyC = p.v[4] < 0.0f ? harmBusy : 1.0f, busyA = p.v[4] > 0.0f ? harmBusy : 1.0f;
+            const float busy[4] = { busyC, busyA, busyA, 1.0f };
+            float depth[3], keep[3];
+            for (int k = 0; k < 3; ++k)
+            {
+                const int env = k > 0;
+                depth[k] = fmLevels[k] * set.index * 2.0f * dsp::pi * (voice.fmStage[env] == 0 ? 1.0f : voice.e[env]);
+            }
+            fm::contain (fm::algorithms[set.algorithm], hzs, busy, feedTurns * 2.0f * dsp::pi, depth, fm::fastest * rate, keep);
+            for (int k = 0; k < 3; ++k) depth[k] = fmLevels[k] * set.index * fm::phaseUnit * keep[k];
+            fm::begin (state, shape, depth, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
+        }
+        for (int k = 0; k < 4; ++k) set.inc[k] = voice.fmInc[k];
+        const float harm = p.v[4];
+        if (harm != 0.0f) (harm < 0.0f ? set.carrier : set.modulator) = fmWave.get (std::fabs (harm) * (float) (fm::waveCount - 1));
+        set.feedback = feedTurns;
+        set.driving = driving, set.driveGain = driveGain, set.driveMakeup = driveMakeup;
+        fm::render (state, set, shape, voice.ph, voice.e, voice.fmStage, out, n, at, dcCoef);
+    }
+
+    // FM TONE's first engine: four sine operators in the algorithm ALGO, the modulators' levels from FM ENV A and B.
     void renderFm (Voice& voice, const Patch& p, float* __restrict out, uint32_t n, bool slow)
     {
         const Algorithm& alg = algorithms[std::min (7, std::max (0, (int) p.v[0] - 1))];

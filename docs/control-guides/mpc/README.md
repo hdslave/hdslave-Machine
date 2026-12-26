@@ -2,7 +2,7 @@
 
 Select one of 18 engines. Its Data controls change with the engine, then feed the shared voice section.
 
-Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the list of names](../../../README.md#machines). Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
+Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the list of names](../../../README.md#machines). FM TONE gained RATIO B2 and ENGINE in 0.2.5, after these pictures were made. Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
 
 [![Machine on MPC Sample with labeled controls](overview.webp)](overview.webp)
 
@@ -43,11 +43,13 @@ Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the lis
 | K1 · ALGO | Choose how the four FM operators feed one another. |
 | K2 · RATIO C | Tune operator C relative to the played pitch. |
 | K3 · RATIO A | Tune operator A relative to the played pitch. |
-| K1 · RATIO B | Tune operator B relative to the played pitch. |
-| K2 · HARM | Change harmonic tuning within the FM voice. |
-| K3 · DETUNE | Spread the pitch of the paired components. |
+| K1 · RATIO B (now RATIO B1) | Tune operator B1 relative to the played pitch. |
+| K2 · HARM | Add partials to C (−) or to A and B1 (+). |
+| K3 · DETUNE | Move A up and B2 down in pitch. |
 | K2 · FDBK | Feed an operator back into itself for brighter FM tones. |
-| K3 · MIX | Balance the FM voice’s operator outputs. |
+| K3 · MIX | Move between the algorithm’s two outputs. |
+| RATIO B2 (0.2.5) | Tune operator B2 relative to the played pitch. |
+| ENGINE (0.2.5) | V2 is the current sound. V1 is the one up to 0.2.4, which older projects keep. |
 
 **FM envelopes and shared voice controls**
 

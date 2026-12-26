@@ -1,0 +1,643 @@
+// FM TONE's oscillators: four operators in eight algorithms, two of them heard as X and Y. They run at twice the
+// host's rate, a block at a time and four samples at once, and a halfband filter brings the voice back to it. DRIVE
+// bends the wave at the doubled rate too, before the filter. The README lists the sources and what is inferred.
+//
+// A block may be cut anywhere: every sample is worked out by the same operations wherever the cut falls, so the
+// output does not depend on the host's block size.
+#pragma once
+
+#include "dsp.h"
+
+#include <algorithm>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
+namespace machine::fm
+{
+// Four floats or 32-bit phases at once.
+namespace simd
+{
+#if defined(__ARM_NEON)
+using F = float32x4_t;
+using U = uint32x4_t;
+inline F load (const float* p) { return vld1q_f32 (p); }
+inline U load (const uint32_t* p) { return vld1q_u32 (p); }
+inline void store (float* p, F a) { vst1q_f32 (p, a); }
+inline void store (uint32_t* p, U a) { vst1q_u32 (p, a); }
+inline F all (float a) { return vdupq_n_f32 (a); }
+inline U all (uint32_t a) { return vdupq_n_u32 (a); }
+inline F add (F a, F b) { return vaddq_f32 (a, b); }
+inline U add (U a, U b) { return vaddq_u32 (a, b); }
+inline F mul (F a, F b) { return vmulq_f32 (a, b); }
+inline F mulAdd (F a, F b, F c) { return vmlaq_f32 (a, b, c); } // a + b * c
+inline F mulSub (F a, F b, F c) { return vmlsq_f32 (a, b, c); } // a - b * c
+// a + b * c where a is a product too: which of the two is fused is said here, not left to the compiler.
+#if defined(__aarch64__)
+inline F fused (F a, F b, F c) { return vfmaq_f32 (a, b, c); }
+#else
+inline F fused (F a, F b, F c) { return vmlaq_f32 (a, b, c); }
+#endif
+inline F clamp (F a, F lo, F hi) { return vminq_f32 (vmaxq_f32 (a, lo), hi); }
+inline F reciprocal (F a)
+{
+    F r = vrecpeq_f32 (a);
+    r = vmulq_f32 (r, vrecpsq_f32 (a, r));
+    return vmulq_f32 (r, vrecpsq_f32 (a, r));
+}
+inline F halfTurns (U a) { return vcvtq_n_f32_s32 (vreinterpretq_s32_u32 (a), 31); }     // -1..1
+inline U phase (F a) { return vreinterpretq_u32_s32 (vshlq_n_s32 (vcvtq_s32_f32 (a), 8)); } // from turns * 2^24
+template <int bits> U shift (U a) { return vshrq_n_u32 (a, bits); }
+template <int bits> F fraction (U a) { return vcvtq_n_f32_u32 (vandq_u32 (a, vdupq_n_u32 ((1u << bits) - 1)), bits); }
+inline void twice (float* p, F a)
+{
+    const float32x4x2_t b = vzipq_f32 (a, a);
+    vst1q_f32 (p, b.val[0]);
+    vst1q_f32 (p + 4, b.val[1]);
+}
+inline void split (const float* p, F& even, F& odd)
+{
+    const float32x4x2_t a = vld2q_f32 (p);
+    even = a.val[0], odd = a.val[1];
+}
+// Four in a row, from the k-th of a's on into b's.
+template <int k> F onward (F a, F b) { return vextq_f32 (a, b, k); }
+// table[index[k]] and the point after it.
+inline void pairs (const float* table, const uint32_t* index, F& at, F& next)
+{
+    const float32x4_t a = vcombine_f32 (vld1_f32 (table + index[0]), vld1_f32 (table + index[1]));
+    const float32x4_t b = vcombine_f32 (vld1_f32 (table + index[2]), vld1_f32 (table + index[3]));
+    const float32x4x2_t c = vuzpq_f32 (a, b);
+    at = c.val[0], next = c.val[1];
+}
+#else
+struct F { float v[4]; };
+struct U { uint32_t v[4]; };
+template <class R, class Op> R each (Op op) { R r; for (int k = 0; k < 4; ++k) r.v[k] = op (k); return r; }
+inline F load (const float* p) { return each<F> ([&] (int k) { return p[k]; }); }
+inline U load (const uint32_t* p) { return each<U> ([&] (int k) { return p[k]; }); }
+inline void store (float* p, F a) { for (int k = 0; k < 4; ++k) p[k] = a.v[k]; }
+inline void store (uint32_t* p, U a) { for (int k = 0; k < 4; ++k) p[k] = a.v[k]; }
+inline F all (float a) { return { { a, a, a, a } }; }
+inline U all (uint32_t a) { return { { a, a, a, a } }; }
+inline F add (F a, F b) { return each<F> ([&] (int k) { return a.v[k] + b.v[k]; }); }
+inline U add (U a, U b) { return each<U> ([&] (int k) { return a.v[k] + b.v[k]; }); }
+inline F mul (F a, F b) { return each<F> ([&] (int k) { return a.v[k] * b.v[k]; }); }
+inline F mulAdd (F a, F b, F c) { return each<F> ([&] (int k) { return a.v[k] + b.v[k] * c.v[k]; }); }
+inline F mulSub (F a, F b, F c) { return each<F> ([&] (int k) { return a.v[k] - b.v[k] * c.v[k]; }); }
+inline F fused (F a, F b, F c) { return mulAdd (a, b, c); }
+inline F clamp (F a, F lo, F hi) { return each<F> ([&] (int k) { return std::min (std::max (a.v[k], lo.v[k]), hi.v[k]); }); }
+inline F reciprocal (F a) { return each<F> ([&] (int k) { return 1.0f / a.v[k]; }); }
+inline F halfTurns (U a) { return each<F> ([&] (int k) { return (float) (int32_t) a.v[k] * (1.0f / 2147483648.0f); }); }
+inline U phase (F a) { return each<U> ([&] (int k) { return (uint32_t) (int32_t) a.v[k] << 8; }); }
+template <int bits> U shift (U a) { return each<U> ([&] (int k) { return a.v[k] >> bits; }); }
+template <int bits> F fraction (U a)
+{
+    return each<F> ([&] (int k) { return (float) (a.v[k] & ((1u << bits) - 1)) * (1.0f / (float) (1u << bits)); });
+}
+inline void twice (float* p, F a) { for (int k = 0; k < 8; ++k) p[k] = a.v[k / 2]; }
+inline void split (const float* p, F& even, F& odd) { for (int k = 0; k < 4; ++k) even.v[k] = p[2 * k], odd.v[k] = p[2 * k + 1]; }
+template <int j> F onward (F a, F b) { return each<F> ([&] (int k) { return k + j < 4 ? a.v[k + j] : b.v[k + j - 4]; }); }
+inline void pairs (const float* table, const uint32_t* index, F& at, F& next)
+{
+    for (int k = 0; k < 4; ++k) at.v[k] = table[index[k]], next.v[k] = table[index[k] + 1];
+}
+#endif
+} // namespace simd
+
+// --- The algorithms ------------------------------------------------------------------------------------------------
+enum Op : uint8_t { C, A, B1, B2 };
+constexpr uint8_t bit (Op op) { return (uint8_t) (1u << op); }
+struct Algorithm
+{
+    uint8_t mods[4];   // the operators (bits) that modulate C, A, B1 and B2
+    uint8_t direct[2]; // heard in X and in Y at a steady level
+    uint8_t shaped[2]; // heard in X and in Y through their own envelope and level
+    Op feedback;       // the operator that also modulates itself
+    bool first;        // A is worked out before the Bs, which it modulates
+};
+inline constexpr Algorithm algorithms[8] = {
+    { { bit (A) | bit (B1), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, A, false },           // 1: A > C, B2 > B1 > C
+    { { bit (A), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, B2, false },                     // 2: A > C, B2 > B1
+    { { bit (A), 0, bit (A), bit (A) }, { bit (C) | bit (B2), bit (B1) }, { 0, 0 }, A, true },       // 3: A > C, B1 and B2
+    { { bit (A), bit (B1), bit (B2), 0 }, { bit (C), bit (A) }, { 0, 0 }, B2, false },               // 4: B2 > B1 > A > C
+    { { bit (A), bit (B1) | bit (B2), bit (B2), 0 }, { bit (C), bit (A) }, { 0, 0 }, B1, false },    // 5: B2 > B1, both > A > C
+    { { bit (A) | bit (B2), 0, bit (A) | bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, A, true },  // 6: A and B2 > C and B1
+    { { bit (A), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { bit (A), bit (B2) }, A, false },         // 7: A > C, B2 > B1, all heard
+    { { bit (A), 0, 0, 0 }, { bit (C), 0 }, { bit (B2), bit (B1) }, B1, false },                     // 8: A > C, B1 and B2 alone
+};
+
+// --- The waves -----------------------------------------------------------------------------------------------------
+// HARM steps through 26 waves and passes smoothly from each to the next. A wave is a sine plus some of its partials,
+// partial k at 1/k: a saw built up to its eighth partial and thinned out again, then a square to its eleventh, then
+// three bell-like ones. Bit k - 1 is partial k; wave 0 is the sine.
+constexpr int waveCount = 27, waveBits = 10, waveSize = 1 << waveBits;
+constexpr uint16_t partials (std::initializer_list<int> list)
+{
+    uint16_t bits = 0;
+    for (int k : list) bits = (uint16_t) (bits | 1u << (k - 1));
+    return bits;
+}
+inline constexpr uint16_t waves[waveCount] = {
+    partials ({ 1 }),
+    partials ({ 1, 2 }), partials ({ 1, 2, 3 }), partials ({ 1, 2, 3, 4 }), partials ({ 1, 2, 3, 4, 5 }),
+    partials ({ 1, 2, 3, 4, 5, 6 }), partials ({ 1, 2, 3, 4, 5, 6, 7 }), partials ({ 1, 2, 3, 4, 5, 6, 7, 8 }),
+    partials ({ 1, 3, 4, 5, 6, 7, 8 }), partials ({ 1, 4, 5, 6, 7, 8 }), partials ({ 1, 5, 6, 7, 8 }), partials ({ 1, 6, 7, 8 }),
+    partials ({ 1, 7, 8 }), partials ({ 1, 8 }),
+    partials ({ 1, 3, 8 }),
+    partials ({ 1, 3 }), partials ({ 1, 3, 5 }), partials ({ 1, 3, 5, 7 }), partials ({ 1, 3, 5, 7, 9 }), partials ({ 1, 3, 5, 7, 9, 11 }),
+    partials ({ 1, 5, 7, 9, 11 }), partials ({ 1, 5 }), partials ({ 1, 5, 9 }), partials ({ 1, 5, 9, 11 }),
+    partials ({ 1, 4 }), partials ({ 1, 4, 7 }), partials ({ 1, 4, 7, 10 }),
+};
+struct Waves
+{
+    float v[waveCount][waveSize + 1];
+    Waves()
+    {
+        for (int w = 0; w < waveCount; ++w)
+            for (uint32_t i = 0; i <= (uint32_t) waveSize; ++i)
+            {
+                float sum = 0.0f;
+                for (uint32_t k = 1; k <= 11; ++k)
+                    if (waves[w] >> (k - 1) & 1) sum += dsp::sine (i * k << (32 - waveBits)) / (float) k;
+                v[w][i] = sum;
+            }
+    }
+};
+inline const Waves waveTables {};
+// The wave at one position of HARM (0..26), worked out again only when that moves.
+struct Wave
+{
+    float at = -1.0f;
+    alignas (16) float v[waveSize + 4];
+    const float* get (float position)
+    {
+        if (at == position) return v;
+        at = position;
+        const int w = std::min (waveCount - 2, (int) position);
+        const float* a = waveTables.v[w];
+        const float* b = waveTables.v[w + 1];
+        const simd::F t = simd::all (position - (float) w), s = simd::all (1.0f - (position - (float) w));
+        for (int i = 0; i < waveSize; i += 4) simd::store (v + i, simd::mulAdd (simd::mul (simd::load (a + i), s), simd::load (b + i), t));
+        v[waveSize] = v[0];
+        return v;
+    }
+};
+
+// --- What the knobs mean -------------------------------------------------------------------------------------------
+constexpr float indexTurns = 1.5f;     // a level at full: a turn and a half of phase
+constexpr float fastest = 0.35f;       // of the host's rate: how fast an operator may move (contain)
+constexpr float outLevel = 0.4f;       // peaks as the first engine's
+
+// FDBK in turns: by three tenths a sine has become a saw, past the middle it breaks up, and the end is noise. The loop
+// holds up to 0.2, where the saw is as good as full.
+inline float feedbackTurns (float x)
+{
+    const float rise = std::min (x * (1.0f / 0.33f), 1.0f), cube = x * x * x;
+    return 0.2f * rise * rise * (3.0f - 2.0f * rise) + 1.55f * cube * cube * x;
+}
+
+// DETUNE: how far A's ratio moves up and B2's down. Slight up to the middle, then steeper.
+inline float detuneRatio (float x) { return 0.008f * x + 0.09f * x * x * x * x * x; }
+// B LEV sets both Bs: B1 rises alone, hands over to B2, and comes back beside it.
+inline void levelsB (float x, float& b1, float& b2)
+{
+    constexpr float one = 43.0f / 127.0f, two = 85.0f / 127.0f, dip = 0.09f;
+    if (x < one) b1 = x / one, b2 = 0.0f;
+    else if (x < two) b2 = (x - one) / (two - one), b1 = 1.0f + (dip - 1.0f) * b2;
+    else b1 = dip + (1.0f - dip) * (x - two) / (1.0f - two), b2 = 1.0f;
+}
+
+// Partials raise how fast a wave moves: this is the square of by how much, at one position of HARM.
+inline float busyness (float position)
+{
+    const int w = std::min (waveCount - 2, (int) position);
+    auto count = [] (uint16_t bits) { int n = 0; for (; bits != 0; bits = (uint16_t) (bits & (bits - 1))) ++n; return (float) n; };
+    const float a = count (waves[w]);
+    return a + (count (waves[w + 1]) - a) * (position - (float) w);
+}
+
+// How much of its level each modulator (A, B1, B2) keeps. A wave bent by a fast one spreads far past hearing, and past
+// the doubled rate it would fold back as tones that follow no key. So each operator may move only `most` hertz fast
+// (as a root mean square), and where its modulators ask for more they give way together. It is reached by deep stacks
+// and by high notes at high levels, never by an ordinary patch. `depth`: the three now, in radians.
+inline void contain (const Algorithm& route, const float* hz, const float* busy, float feedback, const float* depth, float most, float* keep)
+{
+    static constexpr Op orders[2][4] = { { B2, B1, A, C }, { A, B2, B1, C } };
+    const float limit = most * most;
+    float moves[4] {}; // squared
+    keep[0] = keep[1] = keep[2] = 1.0f;
+    for (const Op op : orders[route.first])
+    {
+        float sum = 0.0f;
+        for (int k = A; k <= B2; ++k)
+            if (route.mods[op] >> k & 1) sum += 0.5f * depth[k - 1] * depth[k - 1] * moves[k];
+        float own = hz[op] * hz[op] * busy[op];
+        if (op == route.feedback) own *= 1.0f + 4.0f * feedback * feedback;
+        sum *= busy[op];
+        if (own + sum > limit && sum > 0.0f)
+        {
+            const float room = std::max (0.0f, limit - own), part = std::sqrt (room / sum);
+            for (int k = A; k <= B2; ++k)
+                if (route.mods[op] >> k & 1) keep[k - 1] = std::min (keep[k - 1], part);
+            sum = room;
+        }
+        moves[op] = own + sum;
+    }
+}
+
+// What a sub-block plays with.
+struct Settings
+{
+    int algorithm = 0;
+    uint32_t inc[4] {};             // the operators' phase steps at the doubled rate
+    const float* carrier = nullptr; // C's wave, and A and B1's (null: the plain sine)
+    const float* modulator = nullptr;
+    float feedback = 0.0f;          // in turns
+    float index = 0.0f;             // turns of phase for a level of 1
+    bool driving = false;
+    float driveGain = 1.0f, driveMakeup = 1.0f;
+};
+
+// What moves across a sub-block, at its two ends.
+struct Ramp
+{
+    float from = 0.0f, to = 0.0f;
+    void next (float value) { from = to, to = value; }
+    bool still() const { return from == 0.0f && to == 0.0f; }
+    bool steady() const { return from == to; }
+};
+struct State
+{
+    Ramp level[3];                  // A's, B1's and B2's, as phase
+    Ramp env[2], depth[3];          // the envelopes, and the levels through them, while `ramps`
+    Ramp mix[2];                    // X and Y
+    bool ramps = false;             // the envelopes are slow enough to go straight across this sub-block
+    float even[8] {}, odd[12] {};   // the halfband filter's past
+    float x1 = 0.0f, y1 = 0.0f;     // the offset filter's
+    float loop[4] {};               // the last outputs of the operator FDBK feeds
+};
+
+// The envelopes A and B: rise, then fall to END.
+struct Envelopes
+{
+    const float* attack;
+    const float* decay;
+    const float* end;
+};
+
+constexpr uint32_t most = 32;             // frames in a call at most
+constexpr uint32_t fast = 2 * most;       // and samples at the doubled rate
+constexpr float phaseUnit = 16777216.0f;  // a turn, as simd::phase takes it
+
+// sin (pi t) for t in -1..1, within 7e-6.
+inline simd::F sine (simd::F t)
+{
+    using namespace simd;
+    const F u = mul (t, t);
+    const F w = mulSub (t, t, u);
+    F p = mulAdd (all (0.517491217f), all (-0.0636897795f), u);
+    p = mulAdd (all (-2.02477308f), p, u);
+    p = mulAdd (all (3.14152114f), p, u);
+    return mul (w, p);
+}
+
+// One operator's way into another: its wave, and how deep, as a ramp or (an envelope too fast for one) per sample.
+struct Source
+{
+    const float* wave;
+    const float* depths;
+    simd::F from, step;
+};
+// An operator's phases, bent by its sources, eight samples at a time to `put`.
+template <int sources, bool exact, class Put>
+void run (uint32_t phase, uint32_t inc, const Source* by, uint32_t at, uint32_t n, Put put)
+{
+    using namespace simd;
+    const uint32_t first[4] = { phase, phase + inc, phase + 2 * inc, phase + 3 * inc };
+    const float times[4] = { (float) (2 * at + 1), (float) (2 * at + 2), (float) (2 * at + 3), (float) (2 * at + 4) };
+    U a = load (first);
+    F t = load (times);
+    const U step = all (4 * inc);
+    const F four = all (4.0f);
+    auto next = [&] (uint32_t i) {
+        U bent = a;
+        if constexpr (sources > 0)
+        {
+            const F x = exact ? load (by[0].depths + i) : mulAdd (by[0].from, by[0].step, t);
+            F sum = mul (load (by[0].wave + i), x);
+            if constexpr (sources > 1)
+                sum = mulAdd (sum, load (by[1].wave + i), exact ? load (by[1].depths + i) : mulAdd (by[1].from, by[1].step, t));
+            bent = add (a, simd::phase (sum));
+            if constexpr (! exact) t = add (t, four);
+        }
+        a = add (a, step);
+        return bent;
+    };
+    for (uint32_t i = 0; i < n; i += 8)
+    {
+        const U x = next (i), y = next (i + 4);
+        put (i, x, y);
+    }
+}
+template <class Put>
+void run (uint32_t phase, uint32_t inc, const Source* by, int sources, bool exact, uint32_t at, uint32_t n, Put put)
+{
+    if (sources == 0) run<0, false> (phase, inc, by, at, n, put);
+    else if (sources == 1) exact ? run<1, true> (phase, inc, by, at, n, put) : run<1, false> (phase, inc, by, at, n, put);
+    else exact ? run<2, true> (phase, inc, by, at, n, put) : run<2, false> (phase, inc, by, at, n, put);
+}
+inline void readWave (float* out, const uint32_t* p, const float* wave, uint32_t n)
+{
+    using namespace simd;
+    alignas (16) uint32_t index[fast];
+    alignas (16) float part[fast];
+    for (uint32_t i = 0; i < n; i += 4)
+    {
+        const U a = load (p + i);
+        store (index + i, shift<32 - waveBits> (a));
+        store (part + i, fraction<32 - waveBits> (a));
+    }
+    for (uint32_t i = 0; i < n; i += 4)
+    {
+        F at, next;
+        pairs (wave, index + i, at, next);
+        const F t = load (part + i);
+        store (out + i, mulAdd (mulSub (at, at, t), next, t));
+    }
+}
+// The operator that modulates itself, from the mean of its outputs two and three back. The one just before would leave
+// nothing to work out side by side; this way two samples go at once, for the same saw. `past`: its last four.
+inline void looped (float* out, const uint32_t* p, const float* wave, const float* depth, float* past, uint32_t n)
+{
+    constexpr int below = 32 - waveBits;
+#if defined(__ARM_NEON)
+    float32x2_t before = vld1_f32 (past), last = vld1_f32 (past + 2);
+    const uint32x2_t mask = vdup_n_u32 ((1u << below) - 1);
+    for (uint32_t i = 0; i < n; i += 2)
+    {
+        const float32x2_t sum = vadd_f32 (last, vext_f32 (before, last, 1));
+        const int32x2_t bend = vshl_n_s32 (vcvt_s32_f32 (vmul_f32 (vld1_f32 (depth + i), sum)), 8);
+        const uint32x2_t a = vadd_u32 (vld1_u32 (p + i), vreinterpret_u32_s32 (bend)), index = vshr_n_u32 (a, below);
+        const float32x2_t t = vcvt_n_f32_u32 (vand_u32 (a, mask), below);
+        const float32x2x2_t two = vuzp_f32 (vld1_f32 (wave + vget_lane_u32 (index, 0)), vld1_f32 (wave + vget_lane_u32 (index, 1)));
+        before = last;
+        last = vmla_f32 (vmls_f32 (two.val[0], two.val[0], t), two.val[1], t);
+        vst1_f32 (out + i, last);
+    }
+    vst1_f32 (past, before), vst1_f32 (past + 2, last);
+#else
+    float y[4] = { past[0], past[1], past[2], past[3] };
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        const uint32_t phase = p[i] + ((uint32_t) (int32_t) (depth[i] * (y[2] + y[1])) << 8);
+        const float* at = wave + (phase >> below);
+        const float t = (float) (int32_t) (phase & ((1u << below) - 1)) * (1.0f / (float) (1u << below));
+        y[0] = y[1], y[1] = y[2], y[2] = y[3];
+        y[3] = out[i] = at[0] - at[0] * t + at[1] * t;
+    }
+    for (int k = 0; k < 4; ++k) past[k] = y[k];
+#endif
+}
+
+// The 23-tap halfband filter that takes the doubled rate down: flat to 18 kHz of 48, 54 dB down from 30.
+inline void halve (State& s, const float* in, float* out, uint32_t n)
+{
+    using namespace simd;
+    constexpr float taps[6] = { 0.31396919f, -0.093640393f, 0.044624977f, -0.022048646f, 0.009917095f, -0.0037966834f };
+    F e2 = load (s.even), e1 = load (s.even + 4), o3 = load (s.odd), o2 = load (s.odd + 4), o1 = load (s.odd + 8);
+    if (n % 4 != 0)
+    {
+        // The past ends inside four: it is put together here, and the loop runs on past it.
+        float even[8 + most], odd[12 + most];
+        std::copy (s.even, s.even + 8, even), std::copy (s.odd, s.odd + 12, odd);
+        for (uint32_t i = 0; i < n; ++i) even[8 + i] = in[2 * i], odd[12 + i] = in[2 * i + 1];
+        std::copy (even + n, even + n + 8, s.even), std::copy (odd + n, odd + n + 12, s.odd);
+    }
+    for (uint32_t i = 0; i < n; i += 4)
+    {
+        F e0, o0;
+        split (in + 2 * i, e0, o0);
+        F sum = fused (mul (add (onward<2> (o2, o1), onward<3> (o2, o1)), all (taps[0])), onward<3> (e2, e1), all (0.5f));
+        sum = mulAdd (sum, add (onward<1> (o2, o1), o1), all (taps[1]));
+        sum = mulAdd (sum, add (o2, onward<1> (o1, o0)), all (taps[2]));
+        sum = mulAdd (sum, add (onward<3> (o3, o2), onward<2> (o1, o0)), all (taps[3]));
+        sum = mulAdd (sum, add (onward<2> (o3, o2), onward<3> (o1, o0)), all (taps[4]));
+        sum = mulAdd (sum, add (onward<1> (o3, o2), o0), all (taps[5]));
+        store (out + i, sum);
+        e2 = e1, e1 = e0, o3 = o2, o2 = o1, o1 = o0;
+    }
+    if (n % 4 != 0) return;
+    store (s.even, e2), store (s.even + 4, e1);
+    store (s.odd, o3), store (s.odd + 4, o2), store (s.odd + 8, o1);
+}
+
+// The levels and envelopes at the start of a sub-block, and where they go by its end. `levels`: A's, B1's and B2's as
+// phase; `x` and `y`: MIX's gains. `fresh`: the voice starts here, maybe part of the way in.
+inline void begin (State& s, const Envelopes& shape, const float* levels, float x, float y, float* env, const uint8_t* stage, bool fresh)
+{
+    constexpr float whole = (float) most, slowest = 0.8f, nothing = 1e-5f * phaseUnit;
+    if (fresh)
+    {
+        for (int k = 0; k < 3; ++k) s.level[k].to = levels[k];
+        s.mix[0].to = x, s.mix[1].to = y;
+    }
+    for (int k = 0; k < 3; ++k) s.level[k].next (levels[k]);
+    s.mix[0].next (x), s.mix[1].next (y);
+    // An envelope that keeps most of its height across the sub-block goes there in a straight line. A faster one, or one
+    // that turns in it or starts in it, is worked out a frame at a time.
+    s.ramps = ! fresh;
+    for (int k = 0; k < 2; ++k)
+    {
+        float keeps = shape.decay[k];
+        for (int twice = 0; twice < 5; ++twice) keeps *= keeps; // across 32
+        const float to = stage[k] == 0 ? env[k] + whole * shape.attack[k] : shape.end[k] + (env[k] - shape.end[k]) * keeps;
+        s.ramps = s.ramps && (stage[k] == 0 ? to < 1.0f : keeps > slowest);
+        s.env[k] = { env[k], to };
+    }
+    if (s.ramps)
+    {
+        for (int k = 0; k < 2; ++k) env[k] = s.env[k].to;
+        for (int k = 0; k < 3; ++k)
+        {
+            const Ramp& e = s.env[k > 0];
+            s.depth[k] = { s.level[k].from * e.from, s.level[k].to * e.to };
+            if (s.depth[k].from < nothing) s.depth[k].from = 0.0f; // 90 dB down: gone, and the operator rests
+            if (s.depth[k].to < nothing) s.depth[k].to = 0.0f;
+        }
+    }
+}
+
+// `n` frames of a voice, from frame `at` of the sub-block (32 frames) they are in, after its begin(). `out` has room
+// for the next multiple of four.
+inline void render (State& s, const Settings& set, const Envelopes& shape, uint32_t* phases, float* env, uint8_t* stage,
+                    float* out, uint32_t n, uint32_t at, float offsetCoef)
+{
+    using namespace simd;
+    const Algorithm& route = algorithms[set.algorithm];
+    const uint32_t frames = (n + 3) & ~3u, count = 2 * frames; // rounded up; what lies past the end is dropped
+    const bool exact = ! s.ramps;
+    const F four = all (4.0f);
+    const float times[4] = { (float) at + 1.0f, (float) at + 2.0f, (float) at + 3.0f, (float) at + 4.0f };
+    const F first = load (times);
+    // A ramp's frames at the doubled rate, each twice, `by` something else.
+    auto travel = [&] (float* to, const Ramp& ramp, const float* by) {
+        const F from = all (ramp.from), step = all ((ramp.to - ramp.from) * (1.0f / (float) most));
+        F t = first;
+        for (uint32_t i = 0; i < frames; i += 4)
+        {
+            const F v = mulAdd (from, step, t);
+            twice (to + 2 * i, by != nullptr ? mul (v, load (by + i)) : v);
+            t = add (t, four);
+        }
+    };
+
+    alignas (16) float level[2][most], depth[3][fast];
+    if (exact)
+        for (int k = 0; k < 2; ++k)
+        {
+            const float attack = shape.attack[k], decay = shape.decay[k], end = shape.end[k];
+            float e = env[k];
+            uint32_t i = 0;
+            for (; i < n && stage[k] == 0; ++i)
+            {
+                e += attack;
+                if (e >= 1.0f) e = 1.0f, stage[k] = 1;
+                level[k][i] = e;
+            }
+            for (; i < n; ++i) e = end + (e - end) * decay, level[k][i] = e;
+            env[k] = e;
+            for (; i < frames; ++i) level[k][i] = e;
+        }
+    auto rests = [&] (int which) { return exact ? s.level[which].still() : s.depth[which].still(); };
+
+    // Which operators this sub-block can be heard from: the ones in X or Y, and what reaches those.
+    uint8_t live = 0, shaped = 0;
+    for (int side = 0; side < 2; ++side)
+        if (! s.mix[side].still()) live = (uint8_t) (live | route.direct[side] | route.shaped[side]), shaped = (uint8_t) (shaped | route.shaped[side]);
+    for (int pass = 0; pass < 3; ++pass)
+        for (int k = 0; k < 4; ++k)
+            if (live >> k & 1) live = (uint8_t) (live | route.mods[k]);
+    for (int k = 0; k < 3; ++k)
+        if (live >> (k + 1) & 1)
+        {
+            if (exact) travel (depth[k], s.level[k], level[k > 0]);
+            else if (shaped >> (k + 1) & 1) travel (depth[k], s.depth[k], nullptr);
+        }
+
+    alignas (16) float wave[4][fast];
+    static constexpr Op orders[2][4] = { { B2, B1, A, C }, { A, B2, B1, C } };
+    for (const Op op : orders[route.first])
+    {
+        const uint32_t phase = phases[op], inc = set.inc[op];
+        phases[op] += inc * 2 * n;
+        const uint8_t to = (uint8_t) (1u << op);
+        // One that rests is heard from no more, unless it is heard itself.
+        bool needed = false;
+        for (int side = 0; side < 2; ++side) needed = needed || (route.direct[side] & to && ! s.mix[side].still());
+        if (! needed && (! (live & to) || op == C || rests (op - 1))) continue;
+        Source by[3];
+        int sources = 0;
+        for (int k = A; k <= B2; ++k)
+            if (route.mods[op] >> k & 1 && ! rests (k - 1))
+            {
+                const Ramp& d = s.depth[k - 1];
+                by[sources++] = { wave[k], depth[k - 1], all (d.from), all ((d.to - d.from) * (0.5f / (float) most)) };
+            }
+        float* const o = wave[op];
+        const float* table = op == C ? set.carrier : op == B2 ? nullptr : set.modulator;
+        const bool loops = op == route.feedback && set.feedback > 0.0f;
+        if (table == nullptr && ! loops)
+        {
+            run (phase, inc, by, sources, exact, at, count, [o] (uint32_t i, U a, U b) {
+                const F x = halfTurns (a), y = halfTurns (b);
+                const F u = sine (x), v = sine (y);
+                store (o + i, u);
+                store (o + i + 4, v);
+            });
+            continue;
+        }
+        alignas (16) uint32_t p[fast];
+        run (phase, inc, by, sources, exact, at, count, [&p] (uint32_t i, U a, U b) { store (p + i, a), store (p + i + 4, b); });
+        if (loops)
+        {
+            // It comes back from after the envelope, so the edge it adds dies away with the note.
+            alignas (16) float back[fast];
+            const float full = set.feedback * 0.5f * phaseUnit;
+            const Ramp& e = s.env[op != A];
+            travel (back, exact ? Ramp { full, full } : Ramp { full * e.from, full * e.to }, exact ? level[op != A] : nullptr);
+            looped (o, p, table != nullptr ? table : waveTables.v[0], back, s.loop, 2 * n);
+            for (uint32_t i = 2 * n; i < count; ++i) o[i] = 0.0f;
+        }
+        else readWave (o, p, table, count);
+    }
+
+    // X and Y: each operator's part at a steady gain where nothing moves, else through the gain's ramp and, where the
+    // algorithm says so, its own level.
+    alignas (16) float sum[fast];
+    const float* steady[4];
+    float gains[4];
+    int parts = 0;
+    for (int side = 0; side < 2; ++side)
+    {
+        const Ramp& mix = s.mix[side];
+        if (mix.still() || ! mix.steady()) continue;
+        // Two carriers side by side (algorithm 3's C and B2) share the room: in step, as at 1:1, they'd peak at 1.2.
+        const float share = route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f;
+        for (int k = 0; k < 4; ++k)
+            if (route.direct[side] >> k & 1) steady[parts] = wave[k], gains[parts++] = mix.to * share;
+    }
+    if (parts == 1)
+        for (uint32_t i = 0; i < count; i += 4) store (sum + i, mul (load (steady[0] + i), all (gains[0])));
+    else if (parts == 2)
+        for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (mul (load (steady[0] + i), all (gains[0])), load (steady[1] + i), all (gains[1])));
+    else if (parts == 3)
+        for (uint32_t i = 0; i < count; i += 4)
+            store (sum + i, mulAdd (mulAdd (mul (load (steady[0] + i), all (gains[0])), load (steady[1] + i), all (gains[1])), load (steady[2] + i), all (gains[2])));
+    else
+        for (uint32_t i = 0; i < count; i += 4) store (sum + i, all (0.0f));
+    for (int side = 0; side < 2; ++side)
+    {
+        const Ramp& mix = s.mix[side];
+        if (mix.still()) continue;
+        const uint8_t moving = mix.steady() ? 0 : route.direct[side];
+        if ((moving | route.shaped[side]) == 0) continue;
+        alignas (16) float gain[fast];
+        travel (gain, mix, nullptr);
+        const F share = all (route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f);
+        const F toLevel = all (1.0f / std::max (1e-9f, set.index * phaseUnit));
+        for (int k = 0; k < 4; ++k)
+        {
+            const float* x = wave[k];
+            if (moving >> k & 1)
+                for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (load (sum + i), mul (load (x + i), share), load (gain + i)));
+            else if (route.shaped[side] >> k & 1 && ! rests (k - 1))
+                for (uint32_t i = 0; i < count; i += 4)
+                    store (sum + i, mulAdd (load (sum + i), mul (mul (load (x + i), toLevel), load (depth[k - 1] + i)), load (gain + i)));
+        }
+    }
+    if (set.driving)
+    {
+        // dsp::softClip, four at once.
+        const F in = all (set.driveGain), makeup = all (set.driveMakeup), three = all (3.0f), low = all (-3.0f);
+        const F c27 = all (27.0f), c9 = all (9.0f);
+        for (uint32_t i = 0; i < count; i += 4)
+        {
+            const F x = clamp (mul (load (sum + i), in), low, three), x2 = mul (x, x);
+            store (sum + i, mul (mul (mul (x, add (c27, x2)), reciprocal (mulAdd (c27, c9, x2))), makeup));
+        }
+    }
+    halve (s, sum, out, n);
+
+    // Two operators a hair apart in pitch beat below hearing, and the voice would lean slowly to one side with them.
+    float x1 = s.x1, lean = s.y1;
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        const float x = out[i];
+        lean = x - x1 + offsetCoef * lean;
+        x1 = x;
+        out[i] = lean;
+    }
+    s.x1 = x1, s.y1 = lean;
+}
+} // namespace machine::fm

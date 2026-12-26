@@ -404,12 +404,15 @@ void addShared (Plugin& p, ui::Group group, ui::Role role, uint32_t id, uint8_t 
 // Data A-J a machine uses, as rows (`slot` -1 the main machine's).
 void addData (Plugin& p, uint8_t kind, int slot, ui::Group group, uint8_t machineKind)
 {
+    // FM TONE's first engine has one ratio for both Bs.
+    const bool oneB = kind == fmTone && p.values[paramIndex (ParamId::dataJ)].load (std::memory_order_relaxed) < 0.5f;
     for (uint32_t k = 0; k < dataCount; ++k)
     {
         const DataSpec& d = dataSpec (kind, k);
         if (! d.used()) continue;
         const uint32_t id = slot >= 0 ? kitDataId ((uint32_t) slot, k) : dataId (k);
-        addRow (p, id, group, ui::Role::Data, (uint8_t) k, d.name, d.steps, d.bipolar() || d.unit == Unit::semis, d.def, machineKind, kind);
+        addRow (p, id, group, ui::Role::Data, (uint8_t) k, oneB && k == 3 ? "RATIO B" : d.name, d.steps, d.bipolar() || d.unit == Unit::semis, d.def, machineKind, kind);
+        if (oneB && k == 8) std::snprintf (p.model.rows[p.model.rowCount - 1].text, sizeof (ui::Row::text), "-");
     }
 }
 
@@ -646,6 +649,8 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
         return false;
     float loaded[paramCount];
     for (uint32_t i = 0; i < paramCount; ++i) loaded[i] = paramAt (i).def;
+    float &ratioB2 = loaded[paramIndex (ParamId::dataI)], &engine = loaded[paramIndex (ParamId::dataJ)];
+    ratioB2 = engine = 0.0f;
     uint8_t before = kindCount;
     for (uint32_t i = 0; i < header[1]; ++i)
     {
@@ -659,6 +664,10 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
         const int index = paramIndex (pair.id);
         if (index >= 0) loaded[index] = clampParam (paramAt ((uint32_t) index), pair.value);
     }
+    // FM TONE from before it had a second engine: 0 in ENGINE keeps it on the first. RATIO B2 (0 too, and not heard
+    // there) takes RATIO B1's place, so a change to the second starts from the same ratios.
+    const auto kind = (uint8_t) loaded[paramIndex (ParamId::machine)];
+    if ((kind == kit ? before : kind) == fmTone && engine == 0.0f && ratioB2 == 0.0f) ratioB2 = loaded[paramIndex (ParamId::dataD)];
     setAll (p, loaded, before);
     askPaint (p);
     return true;

@@ -479,7 +479,7 @@ void parameters()
     // Text: the machine's names, Data under the machine in use, a choice read back by its name.
     CHECK (m.text ("Machine", 0) == "FM TONE" && m.text ("Machine", 6) == "FM DRUM" && m.text ("Machine", 8) == "KIT");
     CHECK (m.text ("Data A") == "3"); // FM TONE's ALGO 3
-    CHECK (m.text ("Data B") == "1.00" && m.text ("Data C") == "2.00");
+    CHECK (m.text ("Data B") == "1.00" && m.text ("Data C") == "1.00" && m.text ("Data I") == "2.00" && m.text ("Data J") == "V2");
     CHECK (m.text ("Amp Decay") == "INF" && m.text ("Volume") == "+0.0dB" && m.text ("Filter Type", 2) == "BP");
     CHECK (m.text ("Kit 4 Data A") == "CLOSED" && m.text ("Kit 5 Data A") == "OPEN" && m.text ("Kit 1 Machine") == "PUNCH KICK");
     double v = 0.0;
@@ -648,6 +648,200 @@ void fmTone (const char* out)
     demo.render (5.0, song, l, r);
     CHECK (finite (l) && peak (l) > 0.1);
     writeWav ((std::string (out) + "/demo-fm-keys.wav").c_str(), l, r, 48000);
+}
+
+// FM TONE's second engine (src/fm.h), and the first, which older projects keep.
+void fmEngines()
+{
+    struct Bytes { std::vector<uint8_t> data; size_t at = 0; };
+    auto save = [] (Instance& m) {
+        Bytes b;
+        clap_ostream os { &b, [] (const clap_ostream* s, const void* d, uint64_t n) -> int64_t {
+            auto* v = &static_cast<Bytes*> (s->ctx)->data;
+            v->insert (v->end(), (const uint8_t*) d, (const uint8_t*) d + n);
+            return (int64_t) n;
+        } };
+        CHECK (m.state->save (m.plugin, &os));
+        return b.data;
+    };
+    auto load = [] (Instance& m, const std::vector<uint8_t>& data) {
+        Bytes b { data };
+        clap_istream is { &b, [] (const clap_istream* s, void* d, uint64_t n) -> int64_t {
+            auto* r = static_cast<Bytes*> (s->ctx);
+            const uint64_t take = std::min<uint64_t> (r->data.size() - r->at, n);
+            std::memcpy (d, r->data.data() + r->at, take);
+            r->at += take;
+            return (int64_t) take;
+        } };
+        CHECK (m.state->load (m.plugin, &is));
+    };
+    // A state without some parameters' pairs, as a version that did not have them (or did not use them: 0) saved it.
+    auto without = [] (const std::vector<uint8_t>& from, std::initializer_list<uint32_t> ids) {
+        std::vector<uint8_t> to (from.begin(), from.begin() + 12);
+        uint32_t count = 0;
+        for (size_t at = 12; at + 8 <= from.size(); at += 8)
+        {
+            uint32_t id;
+            std::memcpy (&id, from.data() + at, 4);
+            if (std::find (ids.begin(), ids.end(), id) != ids.end()) continue;
+            to.insert (to.end(), from.begin() + (long) at, from.begin() + (long) at + 8);
+            ++count;
+        }
+        std::memcpy (to.data() + 8, &count, 4);
+        return to;
+    };
+    std::vector<float> l, r, l2, r2;
+    const std::vector<At> notes { { 0, At::on, 45, 1.0 }, { 3000, At::on, 57, 0.7 }, { 3000, At::on, 64, 0.7 }, { 30000, At::off, 45 }, { 30000, At::off, 57 } };
+    const std::vector<std::pair<std::string, double>> patch { { "Data A", 3.0 / 7.0 }, { "Data C", 7.0 / 22.0 }, { "Data D", 9.0 / 22.0 }, { "Data E", 0.7 },
+                                                              { "Data G", 0.4 }, { "Data H", 0.5 }, { "FM A Level", 0.5 }, { "FM B Level", 0.5 } };
+
+    // An older project: 0 in both, or neither there. It plays the first engine, whose Bs share RATIO B, and RATIO B2
+    // starts from RATIO B, ready for the second.
+    Instance first;
+    first.setup (patch);
+    first.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 } });
+    const std::vector<uint8_t> old = save (first);
+    first.render (1.0, notes, l, r);
+    CHECK (finite (l) && peak (l) > 0.1);
+    for (const auto& state : { old, without (old, { 33, 34 }) })
+    {
+        Instance m;
+        CHECK (m.text ("Data J") == "V2"); // a new one's
+        load (m, state);
+        CHECK (m.text ("Data J") == "V1" && m.value ("Data I") == m.value ("Data D"));
+        m.render (1.0, notes, l2, r2);
+        CHECK (l == l2 && r == r2);
+        const std::vector<uint8_t> again = save (m); // and stays there through another save
+        Instance back;
+        load (back, again);
+        CHECK (back.text ("Data J") == "V1" && back.value ("Data I") == m.value ("Data I"));
+        m.setup ({ { "Data J", 1.0 } });
+        m.render (1.0, { { 47000, At::choke, 64 } }, l2, r2);
+        m.render (1.0, notes, l2, r2);
+        CHECK (finite (l2) && peak (l2) > 0.1 && l != l2);
+    }
+    // The second engine's own 0.25 in RATIO B2 is a setting: a load leaves it.
+    {
+        Instance m, back;
+        m.setup ({ { "Data I", 0.0 } });
+        load (back, save (m));
+        CHECK (back.text ("Data J") == "V2" && back.text ("Data I") == "0.25");
+        m.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 }, { "Machine", 8 } }); // KIT entered from it, on the first engine
+        Instance kit;
+        load (kit, save (m));
+        kit.setup ({ { "Machine", 0 } });
+        CHECK (kit.text ("Data J") == "V1" && kit.value ("Data I") == kit.value ("Data D"));
+    }
+    // A machine chosen anew, and every FM preset, is on the second.
+    {
+        Instance m;
+        m.setup ({ { "Data J", 0.0 } });
+        m.setup ({ { "Machine", 1 } });
+        m.setup ({ { "Machine", 0 } });
+        CHECK (m.text ("Data J") == "V2");
+        for (const char* key : { "default", "fm-keys", "fm-bell", "fm-bass", "fm-pad", "acid-fm" })
+            CHECK (m.loadPreset (key) && m.text ("Data J") == "V2");
+    }
+
+    // The amplitude at each multiple of 40 Hz, from 1200 samples: a 440 Hz key's harmonics are the elevenths of
+    // them, so what lies between is not the tone's.
+    auto bins = [] (const std::vector<float>& x, size_t from) {
+        std::vector<double> a (600);
+        for (size_t k = 0; k < a.size(); ++k)
+        {
+            double re = 0.0, im = 0.0;
+            for (size_t i = 0; i < 1200; ++i)
+            {
+                const double w = 2.0 * 3.14159265358979323846 * (double) (k * i % 1200) / 1200.0;
+                re += x[from + i] * std::cos (w), im += x[from + i] * std::sin (w);
+            }
+            a[k] = std::sqrt (re * re + im * im) / 600.0;
+        }
+        return a;
+    };
+    // HARM: C bent into its first eight harmonics, each 1/k, and no more; at +, A and B1 are and C is not.
+    {
+        Instance m;
+        m.setup (pureSine);
+        for (const double harm : { 0.5 - 3.5 / 26.0, 0.5 + 3.5 / 26.0 })
+        {
+            m.setup ({ { "Data E", harm } });
+            m.render (0.5, { { 0, At::on, 69, 1.0 } }, l, r);
+            const auto a = bins (l, 12000);
+            for (size_t k = 1; k <= 40; ++k)
+                CHECK (std::fabs (a[11 * k] / a[11] - (harm < 0.5 ? (k <= 8 ? 1.0 / (double) k : 0.0) : k == 1 ? 1.0 : 0.0)) < 0.01);
+            m.render (1.0, { { 0, At::off, 69 } }, l, r);
+        }
+    }
+    // FDBK: B1 alone (algorithm 8's Y), a sine, then a saw's harmonics around 3/10.
+    {
+        Instance m;
+        m.setup (pureSine);
+        m.setup ({ { "Data A", 1.0 }, { "Data H", 1.0 }, { "FM B Level", 0.33 }, { "FM B Attack", 0.0 }, { "FM B End", 1.0 } });
+        for (const bool saw : { false, true })
+        {
+            m.setup ({ { "Data G", saw ? 0.3 : 0.0 } });
+            m.render (0.5, { { 0, At::on, 69, 1.0 } }, l, r);
+            const auto a = bins (l, 12000);
+            for (size_t k = 2; k <= 6; ++k)
+            {
+                const double part = a[11 * k] / a[11] * (double) k; // 1 for a saw's
+                CHECK (saw ? part > 0.5 && part < 1.3 : part < 0.01);
+            }
+            m.render (1.0, { { 0, At::off, 69 } }, l, r);
+        }
+    }
+    // Bright and high, what folds back below 18 kHz (the half-band's edge) stays far under the tone, where the first
+    // engine's does not.
+    {
+        double folded[2];
+        for (int engine = 0; engine < 2; ++engine)
+        {
+            Instance m;
+            m.setup ({ { "Data A", 0.0 }, { "Data B", 6.0 / 22.0 }, { "Data C", 8.0 / 22.0 }, { "Data F", 0.0 }, { "FM A Level", 0.8 }, { "FM A End", 1.0 },
+                       { "FM B Level", 0.0 }, { "Data J", (double) engine } });
+            m.render (0.5, { { 0, At::on, 81, 1.0 } }, l, r);
+            const auto a = bins (l, 12000);
+            double in = 0.0, off = 0.0;
+            for (size_t k = 1; k < 450; ++k) (k % 22 ? off : in) += a[k] * a[k];
+            folded[engine] = 10.0 * std::log10 (off / in);
+        }
+        std::printf ("  FM TONE's folding on a bright 1760 Hz note: V1 %.1f dB, V2 %.1f dB\n", folded[0], folded[1]);
+        CHECK (folded[1] < -50.0 && folded[0] > folded[1] + 20.0);
+    }
+    // Detuned from 1:1 the two drift through each other; the offset that would swing with them is taken out.
+    {
+        Instance m;
+        m.setup ({ { "Data A", 0.0 }, { "Data F", 0.5 }, { "FM A Level", 0.5 }, { "FM A End", 1.0 }, { "FM B Level", 0.0 } });
+        m.render (4.0, { { 0, At::on, 69, 1.0 } }, l, r);
+        for (size_t at = 24000; at + 4800 <= l.size(); at += 4800)
+        {
+            double mean = 0.0;
+            for (size_t i = at; i < at + 4800; ++i) mean += l[i] / 4800.0;
+            CHECK (std::fabs (mean) < 0.06);
+        }
+    }
+    // Every algorithm at any block size, its Data, ENGINE and HARM moving under held notes.
+    for (int a = 0; a < 8; ++a)
+    {
+        std::vector<std::vector<float>> takes;
+        for (const uint32_t block : { 128u, 1u, 37u, 4096u })
+        {
+            Instance m;
+            m.setup ({ { "Data A", a / 7.0 }, { "Data F", 0.4 }, { "Data G", 0.5 }, { "Data H", 0.4 }, { "FM A Level", 0.6 }, { "FM B Level", 0.7 },
+                       { "Amp Drive", a % 2 ? 0.4 : 0.0 } });
+            std::vector<At> events = notes;
+            for (uint64_t k = 0; k < 24; ++k)
+                events.push_back ({ 1000 + k * 701, At::param, 0, (double) (k * 5 % 12) / 11.0, k % 4 == 3 ? "Data E" : k % 4 == 2 ? "Data I" : k % 4 == 1 ? "Data G" : "FM B Level" });
+            events.push_back ({ 20011, At::param, 0, 0.0, "Data J" });
+            events.push_back ({ 22013, At::param, 0, 1.0, "Data J" });
+            m.render (0.8, events, l, r, block);
+            CHECK (finite (l) && peak (l) > 0.1 && peak (l) < 2.5);
+            takes.push_back (l);
+        }
+        for (size_t k = 1; k < takes.size(); ++k)
+            if (takes[k] != takes[0]) std::printf ("FAIL algorithm %d plays differently at another block size\n", a + 1), ++failures;
+    }
 }
 
 void drums (const char* out)
@@ -1571,7 +1765,7 @@ void engineReview()
     auto tone = [&] (double reso, std::vector<float>& out) {
         Instance m;
         m.setup ({ { "Machine", 0 } });
-        m.setup ({ { "FM A Level", 0.0 }, { "FM B Level", 0.0 }, { "Data H", 0.0 }, { "Data E", 0.5 }, { "Data F", 0.0 }, { "Filter Freq", 1.0 },
+        m.setup ({ { "Data A", 0.0 }, { "FM A Level", 0.0 }, { "FM B Level", 0.0 }, { "Data H", 0.0 }, { "Data E", 0.5 }, { "Data F", 0.0 }, { "Filter Freq", 1.0 },
                    { "Filter Reso", reso }, { "LFO Dest", 1 }, { "LFO Depth", 0.03 }, { "LFO Speed", 0.4 }, { "LFO Wave", 4 } });
         std::vector<float> rr;
         m.render (2.0, { { 0, At::on, 96, 1.0 } }, out, rr);
@@ -2389,6 +2583,7 @@ int main (int argc, char** argv)
     sp16Lifecycle();
     parameters();
     fmTone (argv[2]);
+    fmEngines();
     drums (argv[2]);
     kit (argv[2]);
     padMap (argv[1]);

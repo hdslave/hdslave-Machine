@@ -155,6 +155,17 @@ std::vector<Scenario> scenarios()
         s.seconds = 2.5;
         list.push_back (s);
     }
+    // FM TONE's first engine, which projects from before 0.2.5 keep: the algorithm-N scenarios on it, whose hashes
+    // are the ones those had then.
+    for (int a = 0; a < 8; ++a)
+        for (Scenario s : std::vector<Scenario> (list))
+            if (s.name == "algorithm-" + std::to_string (a + 1))
+            {
+                s.name = "v1-" + s.name;
+                for (const auto& v : { std::pair<std::string, double> { "Data C", 6.0 / 22.0 }, { "Data I", 0.0 }, { "Data J", 0.0 } })
+                    if (std::none_of (s.values.begin(), s.values.end(), [&] (const auto& has) { return has.first == v.first; })) s.values.push_back (v);
+                list.push_back (s);
+            }
     return list;
 }
 } // namespace

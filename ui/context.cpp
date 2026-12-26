@@ -42,9 +42,19 @@ struct Route {
     Point nodes[4];
     unsigned inputs[4];
     unsigned carriers;
+    int feedback = 3;
 };
 // Nodes in each diagram are C, A, B1, B2. Each destination has a source bit mask.
-constexpr Route routes[] = {{{{55, 78}, {55, 59}, {55, 42}, {55, 24}}, {2, 4, 8, 0}, 1},
+constexpr Route routes[] = {{{{32, 77}, {32, 45}, {78, 53}, {78, 25}}, {6, 0, 8, 0}, 5, 1},
+                            {{{28, 70}, {28, 31}, {81, 70}, {81, 31}}, {2, 0, 8, 0}, 5, 3},
+                            {{{20, 68}, {55, 27}, {90, 68}, {55, 68}}, {2, 0, 2, 2}, 13, 1},
+                            {{{26, 78}, {58, 61}, {58, 43}, {58, 25}}, {2, 4, 8, 0}, 3, 3},
+                            {{{26, 78}, {54, 60}, {80, 43}, {38, 25}}, {2, 12, 8, 0}, 3, 2},
+                            {{{28, 70}, {28, 31}, {81, 70}, {81, 31}}, {10, 0, 10, 0}, 5, 1},
+                            {{{40, 70}, {16, 34}, {93, 70}, {69, 34}}, {2, 0, 8, 0}, 15, 1},
+                            {{{22, 70}, {22, 31}, {90, 50}, {56, 50}}, {2, 0, 0, 0}, 13, 2}};
+// The first engine's. Its projects still play on it.
+constexpr Route firstRoutes[] = {{{{55, 78}, {55, 59}, {55, 42}, {55, 24}}, {2, 4, 8, 0}, 1},
                             {{{55, 75}, {55, 50}, {30, 23}, {81, 23}}, {2, 12, 0, 0}, 1},
                             {{{55, 75}, {28, 48}, {82, 48}, {82, 22}}, {6, 0, 8, 0}, 1},
                             {{{28, 70}, {28, 31}, {81, 70}, {81, 31}}, {2, 0, 8, 0}, 5},
@@ -52,8 +62,8 @@ constexpr Route routes[] = {{{{55, 78}, {55, 59}, {55, 42}, {55, 24}}, {2, 4, 8,
                             {{{20, 69}, {55, 69}, {90, 69}, {90, 29}}, {0, 0, 8, 0}, 7},
                             {{{55, 72}, {20, 26}, {55, 26}, {90, 26}}, {14, 0, 0, 0}, 1},
                             {{{18, 54}, {45, 54}, {72, 54}, {98, 54}}, {0, 0, 0, 0}, 15}};
-void algorithm(Raster &r, int choice) {
-    auto &route = routes[choice];
+void algorithm(Raster &r, int choice, bool first) {
+    auto &route = (first ? firstRoutes : routes)[choice];
     r.text(6, 3, "ALGORITHM", muted);
     char num[] = "01";
     num[1] += choice;
@@ -76,7 +86,7 @@ void algorithm(Raster &r, int choice) {
     r.line(55, 89, 55, 94, cyan);
     r.dot(54, 93, cyan);
     r.dot(56, 93, cyan);
-    auto fb = route.nodes[3];
+    auto fb = route.nodes[route.feedback];
     r.line(fb.x + 10, fb.y + 3, fb.x + 15, fb.y + 3, orchid);
     r.line(fb.x + 15, fb.y + 3, fb.x + 15, fb.y - 7, orchid);
     r.line(fb.x + 15, fb.y - 7, fb.x + 6, fb.y - 7, orchid);
@@ -328,7 +338,7 @@ void context(Raster &r, const Model &m, Group group) {
         if (id == 8)
             id = slotKind(m.kitMachines[slotId(m)]);
         if (id == 0) {
-            algorithm(r, position(p.data[0], 7));
+            algorithm(r, position(p.data[0], 7), p.data[9] < .5f);
             return;
         }
         if (id >= int(Kind::Terrain)) {

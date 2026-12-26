@@ -155,6 +155,23 @@ int main (int argc, char** argv)
     s->on_open (p, 780, 285);
     assert (redraws && page == 0);
     frame ("fm");
+    {
+        // ENGINE set by the host under an open page: FM TONE's RATIO B1 and B2 read differently though they
+        // have not moved. frame() holds the partial redraw to the whole one.
+        static clap_event_param_value set {};
+        auto host = [&] (uint32_t id, double v) {
+            set = {{sizeof (set), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, id, nullptr, -1, -1, -1, -1, v};
+            const clap_input_events one {nullptr, [] (const clap_input_events*) { return 1u; },
+                                         [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return &set.header; }};
+            available = 1000;
+            params->flush (p, &one, &out);
+        };
+        for (double engine : {0., 1., 0.}) host (ParamId::dataJ, engine), frame();
+        assert (presets->from_location (p, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, "default"));
+        frame();
+        marks = 0;
+        flush();
+    }
     const auto idle = pixels;
     // Close while sounding, then let the host reset and sleep with the page shut.
     assert (p->activate (p, 44100, 1, 64) && p->start_processing (p));

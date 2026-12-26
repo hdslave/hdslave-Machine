@@ -31,43 +31,47 @@ using namespace ParamId;
 constexpr float sec (float s) { return -s; }
 
 constexpr PresetValue fmKeys[] = {
-    { dataA, 3.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (1.0f) }, { dataD, ratioDef (14.0f) },
-    { dataF, 0.1f }, { dataH, 0.35f },
-    { fmAAttack, 0.0f }, { fmADecay, sec (1.2f) }, { fmAEnd, 0.15f }, { fmALevel, 0.42f },
-    { fmBAttack, 0.0f }, { fmBDecay, sec (0.15f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.4f },
-    { ampDecay, sec (2.5f) }, { ampRelease, sec (0.4f) },
+    // A warm pair of sines and, through MIX, a short tine fourteen times higher.
+    { dataA, 1.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (1.0f) }, { dataD, ratioDef (1.0f) }, { dataI, ratioDef (14.0f) },
+    { dataF, 0.12f }, { dataH, 0.4f },
+    { fmADecay, sec (1.4f) }, { fmAEnd, 0.2f }, { fmALevel, 0.38f },
+    { fmBDecay, sec (0.14f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.44f },
+    { filterFreq, 0.88f },
+    { ampDecay, sec (3.0f) }, { ampRelease, sec (0.35f) }, { ampDrive, 0.08f }, { volume, 0.6684f }, // VOLUME -2 dB
 };
 constexpr PresetValue fmBell[] = {
-    { dataA, 0.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (3.5f) }, { dataD, ratioDef (7.0f) },
-    { dataF, 0.2f },
-    { fmADecay, sec (2.0f) }, { fmAEnd, 0.0f }, { fmALevel, 0.55f },
-    { fmBDecay, sec (0.6f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.22f },
-    { ampDecay, sec (3.5f) }, { ampRelease, sec (1.5f) },
+    { dataA, 6.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (3.5f) }, { dataD, ratioDef (2.0f) }, { dataI, ratioDef (7.0f) },
+    { dataF, 0.35f }, { dataH, 0.35f },
+    { fmADecay, sec (2.2f) }, { fmAEnd, 0.0f }, { fmALevel, 0.5f },
+    { fmBDecay, sec (0.7f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.5f },
+    { ampDecay, sec (4.0f) }, { ampRelease, sec (1.6f) },
 };
 constexpr PresetValue fmBass[] = {
-    { dataA, 1.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (1.0f) }, { dataD, ratioDef (2.0f) },
-    { dataF, 0.0f }, { dataG, 0.3f },
-    { fmADecay, sec (0.25f) }, { fmAEnd, 0.1f }, { fmALevel, 0.6f },
-    { fmBDecay, sec (0.1f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.25f },
-    { filterFreq, 0.78f }, { filterEnv, 0.3f }, { filterDecay, sec (0.2f) },
-    { ampRelease, sec (0.08f) },
+    // C a short saw, bent by A with some feedback and by a click from B1.
+    { dataA, 0.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (1.0f) }, { dataD, ratioDef (2.0f) }, { dataI, ratioDef (1.0f) },
+    { dataE, 0.44f }, { dataF, 0.05f }, { dataG, 0.22f },
+    { fmADecay, sec (0.22f) }, { fmAEnd, 0.18f }, { fmALevel, 0.56f },
+    { fmBDecay, sec (0.09f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.16f },
+    { filterFreq, 0.72f }, { filterReso, 0.12f }, { filterEnv, 0.28f }, { filterDecay, sec (0.18f) },
+    { ampRelease, sec (0.07f) }, { ampDrive, 0.3f }, { volume, 0.7080f }, // VOLUME -1 dB
 };
 constexpr PresetValue fmPad[] = {
-    { dataA, 5.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (2.0f) }, { dataD, ratioDef (1.0f) },
-    { dataF, 0.6f }, { dataH, 0.5f },
-    { fmAAttack, sec (0.8f) }, { fmADecay, sec (2.0f) }, { fmAEnd, 0.6f }, { fmALevel, 0.3f },
-    { fmBAttack, sec (1.0f) }, { fmBDecay, sec (2.0f) }, { fmBEnd, 0.5f }, { fmBLevel, 0.25f },
-    { filterFreq, 0.72f }, { filterReso, 0.2f },
-    { ampAttack, sec (0.6f) }, { ampRelease, sec (1.5f) },
+    { dataA, 5.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (2.0f) }, { dataD, ratioDef (1.0f) }, { dataI, ratioDef (1.0f) },
+    { dataF, 0.62f }, { dataH, 0.5f },
+    { fmAAttack, sec (0.9f) }, { fmADecay, sec (3.0f) }, { fmAEnd, 0.55f }, { fmALevel, 0.34f },
+    { fmBAttack, sec (1.4f) }, { fmBDecay, sec (3.0f) }, { fmBEnd, 0.5f }, { fmBLevel, 0.47f },
+    { filterFreq, 0.72f }, { filterReso, 0.15f },
+    { ampAttack, sec (0.6f) }, { ampRelease, sec (1.6f) }, { volume, 0.5957f }, // VOLUME -4 dB
     { lfoSpeed, 0.35f }, { lfoDepth, 0.12f }, { lfoDest, 1.0f },
 };
 constexpr PresetValue acidFm[] = {
-    { dataA, 0.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (1.0f) }, { dataD, ratioDef (2.0f) },
-    { dataF, 0.0f }, { dataG, 0.5f },
-    { fmADecay, sec (0.15f) }, { fmAEnd, 0.05f }, { fmALevel, 0.7f },
-    { fmBDecay, sec (0.08f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.3f },
+    // HARM makes C a saw of eight partials for the resonant filter; A snaps at the front of each note.
+    { dataA, 0.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (1.0f) }, { dataD, ratioDef (2.0f) }, { dataI, ratioDef (2.0f) },
+    { dataE, 0.365f }, { dataF, 0.0f }, { dataG, 0.3f },
+    { fmADecay, sec (0.15f) }, { fmAEnd, 0.1f }, { fmALevel, 0.5f },
+    { fmBDecay, sec (0.08f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.12f },
     { filterFreq, 0.45f }, { filterReso, 0.75f }, { filterEnv, 0.55f }, { filterDecay, sec (0.18f) },
-    { ampRelease, sec (0.05f) }, { ampDrive, 0.35f }, { volume, 0.6310f }, // VOLUME -3 dB
+    { ampRelease, sec (0.05f) }, { ampDrive, 0.35f }, { volume, 0.5957f }, // VOLUME -4 dB
 };
 constexpr PresetValue kick[] = { { machine, bd } };
 constexpr PresetValue longKick[] = { { machine, bd }, { dataB, 0.78f }, { dataC, 0.35f }, { dataE, 0.2f }, { dataF, 0.35f } };

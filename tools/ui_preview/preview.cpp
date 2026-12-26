@@ -300,7 +300,7 @@ void testEnvelopeAndKitControls() {
     fm.key(Key::Nudge, -1);
     fm.settle();
     auto envFrame = fm.frame;
-    fm.m.rows[16].value = .99f;
+    fm.m.rows[18].value = .99f;
     fm.paint();
     check(fm.frame != envFrame, "operator B level changes FM ENV");
     Rig kit(8);

@@ -11,7 +11,7 @@
 namespace fixture {
 using namespace machine::ui;
 inline constexpr const char *dataNames[8][8] = {
-    {"ALGO", "RATIO C", "RATIO A", "RATIO B", "HARM", "DETUNE", "FDBK", "MIX"},
+    {"ALGO", "RATIO C", "RATIO A", "RATIO B1", "HARM", "DETUNE", "FDBK", "MIX"},
     {"TUNE", "DECAY", "SWEEP", "SWP TIME", "CLICK", "DRIVE", "FM", "NOISE"},
     {"TUNE", "TONE DEC", "NOIS DEC", "SNAPPY", "BODY", "FILTER", "DRIVE"},
     {"BURSTS", "SPREAD", "DECAY", "TONE", "FILTER", "ROOM"},
@@ -84,6 +84,8 @@ inline void format(Row &r, int machine) {
         if (machine == 5)
             literal = v < .5f ? "CY" : "CB";
     }
+    if (r.role == Role::Data && r.data == 9) // FM TONE's ENGINE (the later machines returned above)
+        literal = v < .5f ? "V1" : "V2";
     if (r.role == Role::AmpDecay && v >= .995f)
         literal = "INF";
     if (literal)
@@ -92,7 +94,7 @@ inline void format(Row &r, int machine) {
         std::snprintf(t, n, "%d", 1 + notch(v, r.steps));
     else if (r.bipolar)
         std::snprintf(t, n, "%+.2f", double(v * 2 - 1));
-    else if (r.role == Role::Data && machine == 0 && r.data >= 1 && r.data <= 3)
+    else if (r.role == Role::Data && machine == 0 && ((r.data >= 1 && r.data <= 3) || r.data == 8))
         std::snprintf(t, n, "%.2f", double(.5f + v * 2));
     else if (r.role == Role::FilterFreq)
         std::snprintf(t, n, "%.1fk", double(v * 8));
@@ -102,6 +104,7 @@ inline void format(Row &r, int machine) {
     else
         std::snprintf(t, n, "%d", notch(v, 128));
 }
+inline constexpr float fmRatioB2 = .75f; // reads 2.00 below
 inline float defaultValue(int id) {
     if (id == 0)
         return 0;
@@ -164,6 +167,12 @@ template <class Reader> Model build(Reader read, int slot) {
         }
         add(base + 1 + a, g, Role::Data, dataNames[drum][a], steps, drum == 0 && (a == 4 || a == 7), a);
     }
+    if (drum == 0) {
+        add(33, g, Role::Data, "RATIO B2", 0, false, 8);
+        m.rows[m.rowCount - 1].initial = fmRatioB2;
+        add(34, g, Role::Data, "ENGINE", 2, false, 9);
+        m.rows[m.rowCount - 1].initial = 1.f;
+    }
     if (drum >= int(Kind::Terrain)) {
         const auto &controls = extendedControls[drum - int(Kind::Terrain)];
         for (int a = 0; a < 10 && controls[a].name; ++a) {
@@ -204,6 +213,8 @@ inline Model model(int machine = 0, int slot = 2) {
                 return extendedControls[machine - int(Kind::Terrain)][id - 1].initial;
             if (machine == int(Kind::Kick) && (id == 33 || id == 34))
                 return extendedControls[machine - int(Kind::Terrain)][8 + id - 33].initial;
+            if (machine == 0 && (id == 33 || id == 34))
+                return id == 33 ? fmRatioB2 : 1.f;
             return defaultValue(id);
         },
         slot);

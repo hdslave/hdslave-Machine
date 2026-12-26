@@ -36,7 +36,7 @@ void phaseSteps ()
             }
 }
 
-uint64_t exercise (Client& c, unsigned rate, bool changeRounding)
+uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine)
 {
     using namespace machine;
     const uint32_t saved = fpscr ();
@@ -54,6 +54,11 @@ uint64_t exercise (Client& c, unsigned rate, bool changeRounding)
             if (i == 0)
             {
                 e.param (id::machine, kind);
+                if (kind == fmTone)
+                {
+                    e.param (id::dataJ, fmEngine);
+                    if (fmEngine == 0) e.param (id::dataC, ratioDef (2.0f)); // RATIO A's default when these hashes were made
+                }
                 e.param (id::ampAttack, .26);
                 e.param (id::ampDrive, .31);
                 e.param (id::filterFreq, 1);
@@ -109,19 +114,23 @@ int main (int argc, char** argv)
     assert (argc == 2);
     phaseSteps ();
     Client c (argv[1]);
-    // Reuse the same instance across rates. Reference hashes come from the released SP-16 0.2.1-sp16.4 CLAP.
-    const uint64_t expected[] = {0xb0a2f168a4a81f79ULL, 0x9f194b57dcd08c73ULL, 0x03524bbb2478b63dULL, 0x84b29e0263ae13f5ULL};
-    int index = 0;
-    for (unsigned rate : {44100u, 96000u})
-        for (bool change : {false, true})
-        {
-            const auto hash = exercise (c, rate, change);
-            if (hash != expected[index++])
+    // Reuse the same instance across rates. The first four hashes come from the released SP-16 0.2.1-sp16.4 CLAP: FM
+    // TONE's V1 must keep them. The others are V2's, from 0.2.5-sp16.1.
+    const uint64_t expected[] = {0xb0a2f168a4a81f79ULL, 0x9f194b57dcd08c73ULL, 0x03524bbb2478b63dULL, 0x84b29e0263ae13f5ULL,
+                                 0xbd979c462bb88de9ULL, 0x88481c42ee55a6a9ULL, 0xc5fa3d46f040ca2bULL, 0x2081d5dbb3fccdf7ULL};
+    int index = 0, wrong = 0;
+    for (int engine : {0, 1})
+        for (unsigned rate : {44100u, 96000u})
+            for (bool change : {false, true})
             {
-                std::fprintf (stderr, "ARM voice regression at %u Hz, rounding changes %d: %016llx\n", rate, change,
-                              (unsigned long long) hash);
-                return 1;
+                const auto hash = exercise (c, rate, change, engine);
+                if (hash != expected[index++])
+                {
+                    std::fprintf (stderr, "ARM voice regression at %u Hz, rounding changes %d, FM TONE V%d: %016llx\n", rate, change,
+                                  engine + 1, (unsigned long long) hash);
+                    ++wrong;
+                }
             }
-        }
+    if (wrong != 0) return 1;
     std::puts ("PASS: ARM phase conversion, voice reuse, automation, rounding and rate changes");
 }
