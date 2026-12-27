@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.15](#fm-tone-v2-release-and-width-0215) and [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -382,3 +382,54 @@ An additional single-voice check uses MIDI note 60 at 44.1 kHz with the comparis
 | Revised settings with Width on | 18,970 | 23,581 | 43,206 |
 
 Width accounts for about 7,300 extra instructions per active 64-frame block in the last two rows. It runs once per bus, including on one note. The control is optional. We have no physical measurements for this build.
+
+## FM TONE V2 release and width (0.2.15)
+
+The first value in each pair comes from 0.2.14-sp16.1 (`b72752c`, SHA-256 `538355c7f02bddeb85f3cd666e2ddb6c6a8b7e517be75156729ee7d897cd217b`). The second comes from 0.2.15-sp16.1 (`5e4b767160a582dec7004e11eeeb9ca1fe8344e1708cc0d5488faa295a16c821`). Cortex-A9 QEMU counted 145 consecutive 64-frame calls at 44.1 kHz per workload in each of two stack layouts. Peak pair sums the two most expensive adjacent calls. L1 values are modeled mean misses per call. These counts do not establish hardware time.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1D misses | L1I misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 62,577 → 62,629 | +0.1% | 62,577 → 62,629 | 125,154 → 125,258 | 2.4 → 2.4 | 2.4 → 2.3 |
+| FM Keys triad | 30,102 → 30,111 | +0.0% | 31,838 → 31,844 | 63,676 → 63,688 | 1.9 → 1.9 | 7.5 → 2.5 |
+| Eight busy voices | 91,815 → 91,899 | +0.1% | 91,824 → 91,908 | 183,639 → 183,807 | 7.9 → 28.2 | 17.7 → 10.8 |
+| Replace eight | 93,626 → 93,712 | +0.1% | 208,398 → 208,650 | 396,693 → 397,125 | 38.4 → 62.8 | 19.6 → 12.6 |
+| Replace twice | 93,973 → 94,060 | +0.1% | 260,048 → 260,407 | 448,343 → 448,882 | 15.5 → 36.0 | 19.9 → 12.9 |
+| Replace at frame 7 | 93,779 → 93,865 | +0.1% | 230,619 → 230,802 | 418,914 → 419,277 | 38.4 → 63.1 | 20.0 → 13.1 |
+| Repeated chords, panel open | 111,399 → 111,507 | +0.1% | 260,918 → 261,277 | 450,173 → 450,712 | 85.4 → 118.3 | 45.0 → 18.9 |
+| Same volume every frame | 99,173 → 99,245 | +0.1% | 1,158,681 → 1,156,995 | 1,250,512 → 1,248,910 | 8.8 → 29.7 | 23.5 → 11.6 |
+| Moving volume every frame | 99,200 → 99,272 | +0.1% | 1,158,681 → 1,156,995 | 1,254,480 → 1,252,878 | 8.8 → 29.7 | 23.7 → 11.8 |
+| Fast decay | 106,233 → 106,269 | +0.0% | 106,242 → 106,278 | 212,475 → 212,547 | 54.0 → 36.4 | 14.0 → 3.0 |
+| Fast decay, moving levels | 127,044 → 127,138 | +0.1% | 127,053 → 127,147 | 254,096 → 254,284 | 76.9 → 58.5 | 216.1 → 214.1 |
+| Algorithm 4, moving levels | 125,987 → 126,134 | +0.1% | 126,236 → 126,373 | 251,979 → 252,274 | 95.2 → 93.9 | 169.8 → 200.6 |
+| Algorithm 7 | 91,577 → 91,645 | +0.1% | 91,586 → 91,654 | 183,163 → 183,299 | 11.2 → 17.0 | 13.7 → 15.7 |
+| Strike every eight blocks | 128,145 → 128,259 | +0.1% | 232,033 → 232,206 | 420,554 → 420,907 | 111.9 → 153.6 | 24.7 → 20.8 |
+| FM Bell | 75,139 → 75,175 | +0.0% | 75,139 → 75,175 | 150,278 → 150,350 | 2.4 → 2.4 | 2.5 → 2.4 |
+| Algorithm 7, decaying | 98,793 → 98,829 | +0.0% | 98,802 → 98,838 | 197,595 → 197,667 | 11.2 → 19.6 | 13.9 → 15.9 |
+| Gate A, release | 98,374 → 98,436 | +0.1% | 133,509 → 133,500 | 235,950 → 235,977 | 11.9 → 18.8 | 15.2 → 17.2 |
+| Gate B, release | 99,665 → 99,727 | +0.1% | 133,853 → 133,844 | 236,294 → 236,321 | 11.8 → 20.3 | 15.1 → 17.1 |
+| Gate both, release | 96,594 → 96,665 | +0.1% | 132,669 → 132,668 | 235,110 → 235,145 | 12.0 → 18.9 | 15.3 → 17.3 |
+| Gate A, fixed mix | 98,374 → 98,436 | +0.1% | 133,509 → 133,500 | 235,950 → 235,977 | 11.9 → 18.9 | 15.2 → 17.2 |
+| Add sweep | 103,429 → 101,726 | −1.6% | 138,787 → 136,878 | 246,218 → 242,581 | 16.9 → 34.5 | 56.7 → 24.6 |
+| Add width alone | 105,643 → 103,385 | −2.1% | 140,859 → 138,821 | 250,568 → 246,244 | 36.1 → 39.0 | 67.1 → 44.4 |
+| Sweep and width | 110,697 → 106,674 | −3.6% | 146,137 → 142,199 | 260,836 → 252,848 | 42.4 → 55.2 | 81.0 → 49.9 |
+
+The last four rows use algorithm 7, MIX at 72%, B1 Phase at 32%, A gated, B triggered, both End values at zero, A Decay at 71% and B Decay at 81%. All eight notes release at frame 7 of callback 128. Sweep is −73% over about 1.19 s and Width is 27.355%. Subtracting the fixed mix row isolates the extra work. Width fell from 7,269 to 4,949 instructions per block (−31.9%) and the sweep from 5,055 to 3,290 (−34.9%). The ARMv7 width bus calculates four tap positions and interpolations together. The moving mixer for algorithm 7 reuses one set of gains for even and odd oversamples.
+
+Adding Release Mix at +49.5% and Focus at 100% to the last row raises the new mean to 108,551, the peak to 144,145 and the peak pair to 257,072. The identical sound before optimization took 113,194 on average and peaked at 148,714. The two new parameters default to zero. In a separate test with Width on and the sweep off, adding both controls to the 0.2.15 build gave a 1.6% higher peak pair and a 3.2% higher worst run of eight callbacks than 0.2.14, even though the mean fell 6.2%. Modeled data misses rose for several held and repeated chords. The largest peak during per-frame changes still exceeds one million instructions.
+
+### One voice
+
+The early test releases MIDI 60 at the same offset as the eight-note test. The late test releases it at 2.51 s and measures 3.135–3.345 s from note-on. The new patch changes the operator envelopes, filter, levels and mix controls. The middle row for each window repeats the old patch with exactly the same settings.
+
+| Window and patch | Mean instructions | Peak | Peak pair |
+|---|---:|---:|---:|
+| Early, previous patch on 0.2.14 | 18,971 | 23,582 | 43,208 |
+| Early, previous patch on 0.2.15 | 16,647 | 21,539 | 38,837 |
+| Early, new patch on 0.2.15 | 18,138 | 23,058 | 41,976 |
+| Late, previous patch on 0.2.14 | 21,134 | 21,143 | 42,277 |
+| Late, previous patch on 0.2.15 | 18,806 | 18,815 | 37,621 |
+| Late, new patch on 0.2.15 | 20,427 | 20,624 | 41,050 |
+
+In a separate run with one stack layout, disabling Focus on the new patch took the late mean to 18,875. Turning off Release Mix alone took it to 20,359. Release Mix settles once the amp drops to one fifth of its first release level. That lets the steady mixer resume while the voice still rings.
+
+All 186 SP-16 fingerprints matched the previous build. The optimized build matched all 47 workload hashes with the same controls before optimization. The 37- and 64-frame stereo renders agree across the optimization and with the previous build at its original settings.

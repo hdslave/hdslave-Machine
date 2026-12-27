@@ -37,7 +37,7 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         {
             for (unsigned i = 0; i < 4; ++i) ids[i] = fmAAttack + (n - 2) * 4 + i;
             ids[4] = fmAMode + (n - 2);
-            ids[5] = dataH;
+            ids[5] = n == 2 ? fmReleaseMix : fmFocus;
         }
         else
         {
@@ -138,17 +138,22 @@ struct Fields
     int place (Tab tab, int i) const
     {
         if (tab == Tab::Voice) return rows[i]->role == Role::Data ? rows[i]->data : i;
-        // The mode selectors share the last touchscreen row. Each belongs
+        // The mode selectors share a touchscreen row. Each belongs
         // on encoder 5 of its own four-control envelope bank.
-        if (tab == Tab::Env) return rows[i]->data * 5 + (rows[i]->role == Role::FmMode ? 4 : i % 4);
+        if (tab == Tab::Env)
+        {
+            if (rows[i]->role == Role::FmReleaseMix) return 5;
+            if (rows[i]->role == Role::FmFocus) return 11;
+            return rows[i]->data * 6 + (rows[i]->role == Role::FmMode ? 4 : i % 4);
+        }
         return i;
     }
-    int bankAt (Tab tab, int i) const { return place (tab, i) >= (tab == Tab::Env ? 5 : 6); }
+    int bankAt (Tab tab, int i) const { return place (tab, i) >= 6; }
     // Its knob on that page, or -2: RESO KICK's ENGINE, an eleventh, is for the touch and the encoder alone.
     int knobAt (Tab tab, int i) const
     {
         const int at = place (tab, i);
-        return tab == Tab::Voice && at >= 10 && rows[i]->role == Role::Data ? -2 : at - bankAt (tab, i) * (tab == Tab::Env ? 5 : 6);
+        return tab == Tab::Voice && at >= 10 && rows[i]->role == Role::Data ? -2 : at - bankAt (tab, i) * 6;
     }
 };
 

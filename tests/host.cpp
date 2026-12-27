@@ -456,7 +456,7 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 154);
+    CHECK (count == 156);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -469,6 +469,7 @@ void parameters()
         double v = 0.0;
         CHECK (m.params->get_value (m.plugin, info.id, &v) && v == info.default_value);
     }
+    CHECK (m.id ("FM Release Mix") == 234 && m.id ("FM Focus") == 235);
     CHECK (m.id ("FM A Mode") == 228 && m.id ("FM B Mode") == 229);
     CHECK (m.text ("FM A Mode", 0) == "TRIG" && m.text ("FM B Mode", 1) == "GATE");
     // Fixed ids: a project keeps its values by them.
@@ -964,13 +965,39 @@ void fmEngines()
             if (block == 1) wideL = l2, wideR = r2;
             else CHECK (wideL == l2 && wideR == r2);
         }
+        // REL MIX is per voice, including an off-grid release while the
+        // second key is down. FOCUS acts only on the difference.
+        Instance tail;
+        tail.setup (motion);
+        tail.setup ({{"FM Release Mix", .46}});
+        tail.render (.45, notes, l2, r2, 64);
+        CHECK (std::equal (l.begin(), l.begin() + 7171, l2.begin()) && l != l2 && l2 == r2);
+        std::vector<float> focusedL, focusedR;
+        for (unsigned block : {1u, 37u, 64u, 257u})
+        {
+            Instance m;
+            m.setup (motion);
+            m.setup ({{"FM Release Mix", .46}, {"FM Focus", 1.}, {"FM Width", .33}});
+            m.render (.45, notes, l, r, block);
+            CHECK (l != r && finite (l) && finite (r));
+            CHECK (!std::equal (l.begin(), l.begin() + 7171, wideL.begin()));
+            double err = 0.;
+            for (size_t j = 0; j < l.size(); ++j)
+                err = std::max (err, std::fabs (l2[j] - .5 * (l[j] + r[j])));
+            CHECK (err < 1e-6);
+            if (block == 1) focusedL = l, focusedR = r;
+            else CHECK (focusedL == l && focusedR == r);
+        }
         Instance saved, back;
         saved.setup (motion);
-        saved.setup ({{"FM Width", .33}});
+        saved.setup ({{"FM Width", .33}, {"FM Focus", .98}, {"FM Release Mix", -.42}});
         const auto state = savedState (saved);
         loadState (back, state);
         CHECK (back.value ("FM Width") > .32 && back.value ("FM B1 Phase") > .35 && back.value ("FM Mix Sweep") < -.68);
-        loadState (back, stateWithout (state, {230, 231, 232, 233}));
+        CHECK (back.value ("FM Release Mix") < -.41 && back.value ("FM Focus") > .97);
+        loadState (back, stateWithout (state, {234, 235}));
+        CHECK (back.value ("FM Width") > .32 && back.value ("FM Release Mix") == 0 && back.value ("FM Focus") == 0);
+        loadState (back, stateWithout (state, {230, 231, 232, 233, 234, 235}));
         CHECK (back.value ("FM Width") == 0 && back.value ("FM Mix Sweep") == 0 && back.value ("FM B1 Phase") == 0);
     }
     // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.

@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.14-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.15-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -41,7 +41,7 @@ On **FM Tone**, tap the **Algorithm** value. Read each diagram from top to botto
 
 Try **1** to hear two modulation paths meet at C, then **8** to hear operators side by side. **Mix** moves between the two outputs. **FM ENV** shapes A on bank 1 and B1 and B2 together on bank 2.
 
-On **FM ENV**, knob 5 now sets **A mode** or **B mode** for the next V2 note. You can also tap the two selectors at the bottom. Knob 6 keeps **Mix**. **Feedback** is still on **VOICE**. In **TRIG**, decay starts when attack finishes. In **GATE**, hold the key to sustain the layer, then let go to hear it decay toward End. A pedal can extend the hold. Try algorithm 7 with A gated, B triggered, A End low and a long amp release. V1 ignores the modes.
+On **FM ENV**, knob 5 now sets **A mode** or **B mode** for the next V2 note. You can also tap the two selectors. **Mix** and **Feedback** are on **VOICE**. In **TRIG**, decay starts when attack finishes. In **GATE**, hold the key to sustain the layer, then let go to hear it decay toward End. A pedal can extend the hold. Try algorithm 7 with A gated, B triggered, A End low and a long amp release. V1 ignores the modes.
 
 | Control | What it does |
 | --- | --- |
@@ -60,6 +60,8 @@ Check saved V2 sounds that use 7. For a brighter decay, raise **A End** a little
 In FM Tone V2, tap the selected **VOICE** tab to switch to bank 2. Knob 5 sets **B1 Phase**, the starting point of B1 within one cycle. Knob 6 sets **Width** for the stereo output. For the clearest change, play a sustained note in algorithm 7 with A and B1 tuned together. Move Mix until you hear part of the tone drop out, then change B1 Phase and strike the note again.
 
 On **LFO**, knob 5 sets **Mix sweep** and knob 6 sets **Sweep time**. Each note makes one triangle sweep and returns to the selected Mix. Positive sweeps head toward Y first and negative ones toward X. The usual LFO can still move another control. Phase, sweep and time apply to new notes. Width changes as you play. These four assignments replace the extra Machine, Volume and Cutoff shortcuts on those two encoder pages.
+
+On **FM ENV**, knob 6 replaces the duplicate Mix shortcuts in 0.2.15. Bank 1 sets **Rel Mix** and bank 2 sets **Focus**. Both start at zero. For a brighter tail on algorithm 7, raise A End, set Mix near X, set Rel Mix to +40 and play a note with a long amp release. Listen for more of the B pair after you lift the key. Negative values pull toward X. Strike again after changing Rel Mix. With Width up, turn Focus while playing to center the bass and bring the stereo image inward as the last note fades.
 
 ### Choose a drum's engine
 

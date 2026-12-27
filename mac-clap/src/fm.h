@@ -154,17 +154,21 @@ inline constexpr Algorithm algorithms[8] = {
     { { bit (A), 0, 0, 0 }, { bit (C), 0 }, { bit (B2), bit (B1) }, B1, false },                     // 8: A > C, B1 and B2 alone
 };
 
+constexpr uint32_t most = 32;             // frames in a call at most
+
 // FM bus width. Two independent, slowly moving taps of the upper band
 // add a difference signal only. No second set of operators or filters.
 // Reset invalidates the history in constant time, even during playback.
 struct Width
 {
     static constexpr uint32_t size = 4096, mask = size - 1;
-    float ring[size] {};
+    float ring[size + 1] {}; // mirror sample zero for a two-sample read at the wrap
     uint32_t write = 0, valid = 0, phase[2] {}, inc[2] {};
     float low = 0.0f, gain = 0.0f, highPass = 0.0f, slew = 0.0f, scale = 0.0f;
+    float bass = 0.0f, body = 0.0f, focus = 0.0f, narrow = 0.0f;
     void reset()
     {
+        bass = body = focus = narrow = 0.0f;
         write = valid = phase[0] = 0;
         phase[1] = 0x40000000u;
         low = gain = 0.0f;
@@ -177,31 +181,91 @@ struct Width
         inc[0] = dsp::step (0.37f, 1.0f / rate);
         inc[1] = dsp::step (0.53f, 1.0f / rate);
     }
-    float tap (int k, float ms)
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // The shortest tap is over 59 frames even at 8 kHz. All 32 reads
+    // precede this block's writes, including on the first trip around.
+    simd::F tap4 (int k, float ms, uint32_t i)
+    {
+        using namespace simd;
+        const U lanes = { 0, 1, 2, 3 };
+        const U p = vmlaq_u32 (all (phase[k]), lanes, all (inc[k]));
+        phase[k] += inc[k] * 4;
+        alignas (16) uint32_t index[4];
+        store (index, shift<21> (p));
+        F a, b;
+        pairs (dsp::sineTable.v, index, a, b);
+        const F wave = fused (a, vsubq_f32 (b, a), fraction<21> (p));
+        const F lag = mul (all (scale), fused (all (ms), all (0.82f), wave));
+        const U delay = vcvtq_u32_f32 (lag);
+        const U pos = vsubq_u32 (add (all (write + i - 1), lanes), delay);
+        store (index, vandq_u32 (pos, all (mask)));
+        pairs (ring, index, b, a);
+        const F y = fused (a, vsubq_f32 (b, a), vsubq_f32 (lag, vcvtq_f32_u32 (delay)));
+        return vbslq_f32 (vcltq_u32 (delay, add (all (valid + i), lanes)), y, all (0.0f));
+    }
+#endif
+    float tap (int k, float ms, uint32_t offset)
     {
         const float lag = std::max (1.0f, scale * (ms + 0.82f * dsp::sine (phase[k])));
         phase[k] += inc[k];
         const auto delay = (uint32_t) lag;
-        if (delay >= valid) return 0.0f;
-        const float a = ring[(write - delay) & mask], b = ring[(write - delay - 1) & mask];
+        if (delay >= valid + offset) return 0.0f;
+        const float a = ring[(write + offset - delay) & mask], b = ring[(write + offset - delay - 1) & mask];
         return a + (b - a) * (lag - (float) delay);
     }
-    void apply (float* l, float* r, uint32_t n, float amount)
+    void apply (float* l, float* r, uint32_t n, float amount, float cut)
     {
-        const float target = 0.16f * amount;
+        const float target = 0.16f * amount * (1.0f - cut * narrow);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+        alignas (16) float side[most];
+        ring[size] = ring[0];
+        const uint32_t batch = n & ~3u;
+        for (uint32_t i = 0; i < batch; i += 4)
+        {
+            const auto a = tap4 (0, 8.3f, i), b = tap4 (1, 14.7f, i);
+            simd::store (side + i, vsubq_f32 (a, b));
+        }
+        for (uint32_t i = batch; i < n; ++i)
+            side[i] = tap (0, 8.3f, i) - tap (1, 14.7f, i);
+#endif
         for (uint32_t i = 0; i < n; ++i)
         {
             const float x = 0.5f * (l[i] + r[i]);
             low += highPass * (x - low);
             gain += slew * (target - gain);
-            const float a = tap (0, 8.3f), b = tap (1, 14.7f);
-            const float diff = (a - b) * gain;
-            ring[write] = x - low;
-            write = (write + 1) & mask;
-            valid = std::min (size, valid + 1);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+            const float difference = side[i];
+            const float diff = difference * gain;
+#else
+            const float difference = tap (0, 8.3f, i) - tap (1, 14.7f, i);
+#endif
+            // Extra poles only in the delay send. Crossfade there so a
+            // moving cut never retunes a tap or changes the mono signal.
+            float send = x - low;
+            if (cut > 0.0f || focus > 0.0f)
+            {
+                focus += slew * (cut - focus);
+                bass += highPass * (send - bass);
+                body += highPass * (send - bass - body);
+                send -= focus * (bass + body);
+                if (cut == 0.0f && focus < 1e-6f) focus = bass = body = 0.0f;
+            }
+            ring[(write + i) & mask] = send;
+#if defined(__aarch64__) && defined(__clang__)
+            // Keep the original single rounding on Apple silicon, including
+            // when the extra filtering changes the compiler's contraction.
+            l[i] = std::fma (difference, gain, l[i]);
+            r[i] = std::fma (-difference, gain, r[i]);
+#else
+#if ! defined(__ARM_NEON) || defined(__aarch64__)
+            const float diff = difference * gain;
+#endif
             l[i] += diff;
             r[i] -= diff;
+#endif
         }
+        write = (write + n) & mask;
+        valid = std::min (size, valid + n);
     }
 };
 
@@ -392,6 +456,16 @@ struct State
     // A single triangle per strike. It starts and ends at the patch MIX,
     // leaving the regular LFO free to move another control.
     float sweep = 0.0f, step = 0.0f, depthMix = 0.0f;
+    // Normalize at the first control point of the actual amp release.
+    // Settle at one fifth of that level. This leaves the rest of the
+    // fade at a fixed balance, with no more per-tick gain changes.
+    float releaseMix = 0.0f, releaseScale = 0.0f;
+    float released (float base, float amp)
+    {
+        if (releaseScale == 0.0f) releaseScale = 1.0f / std::max (amp, 1e-8f);
+        const float t = std::clamp (1.25f * (1.0f - amp * releaseScale), 0.0f, 1.0f);
+        return std::clamp (base + releaseMix * (t * t), 0.0f, 1.0f);
+    }
     float mixAt (float base, uint32_t frames)
     {
         if (depthMix == 0.0f) return base;
@@ -421,7 +495,6 @@ struct Envelopes
     }
 };
 
-constexpr uint32_t most = 32;             // frames in a call at most
 constexpr uint32_t fast = 2 * most;       // and samples at the doubled rate
 constexpr float phaseUnit = 16777216.0f;  // a turn, as simd::phase takes it
 
@@ -889,26 +962,28 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             ga.from *= s.env[0].from; ga.to *= s.env[0].to;
             gb.from *= s.env[1].from; gb.to *= s.env[1].to;
         }
-        auto mix = [&] (uint32_t i, F c, F a, F b) {
-            const F ca = mulAdd (mul (load (wave[C] + i), c), load (wave[A] + i), a);
-            store (sum + i, mulAdd (ca, add (load (wave[B1] + i), load (wave[B2] + i)), b));
-        };
+        // Split even and odd oversamples on load. Both use the same
+        // four host-frame gains, with no lane duplication or gain buffers.
         F t = first;
         for (uint32_t i = 0; i < count; i += 8)
         {
             auto ramp = [&] (const Ramp& r) { return mulAdd (all (r.from), all ((r.to - r.from) * (1.0f / most)), t); };
+            const F c = ramp (x);
             F a = ramp (ga), b = ramp (gb);
             if (exact)
             {
                 a = mul (a, load (level[0] + i / 2));
                 b = mul (b, load (level[1] + i / 2));
             }
-            F c0, c1, a0, a1, b0, b1;
-            duplicate (ramp (x), c0, c1);
-            duplicate (a, a0, a1);
-            duplicate (b, b0, b1);
-            mix (i, c0, a0, b0);
-            mix (i + 4, c1, a1, b1);
+            const auto carrier = vld2q_f32 (wave[C] + i), left = vld2q_f32 (wave[A] + i);
+            const auto b1 = vld2q_f32 (wave[B1] + i), b2 = vld2q_f32 (wave[B2] + i);
+            float32x4x2_t pair;
+            for (int j = 0; j < 2; ++j)
+            {
+                const F ca = mulAdd (mul (carrier.val[j], c), left.val[j], a);
+                pair.val[j] = mulAdd (ca, add (b1.val[j], b2.val[j]), b);
+            }
+            vst2q_f32 (sum + i, pair);
             t = add (t, four);
         }
     }

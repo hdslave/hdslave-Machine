@@ -515,6 +515,8 @@ void fillModel (Plugin& p)
     {
         addShared (p, ui::Group::Lfo, ui::Role::FmSweep, fmMixSweep, kind);
         addShared (p, ui::Group::Lfo, ui::Role::FmTime, fmSweepTime, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmReleaseMix, fmReleaseMix, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmFocus, fmFocus, kind);
     }
 }
 

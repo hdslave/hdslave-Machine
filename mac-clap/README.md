@@ -23,6 +23,10 @@ The 0.2.14 engine adds **B1 Phase** and **Width** to FM Tone V2, and **Mix Sweep
 **Sweep Time** to the LFO panel. Each strike reads the B1 offset and the signed, one-cycle
 triangle sweep. Width controls the stereo difference while the note plays. Leave phase, width
 and sweep at zero to keep the earlier sound.
+The 0.2.15 engine adds **Release Mix** and **Focus** to the LFO panel. Release Mix shifts
+the balance toward X or Y as the note fades after release. Strike again to hear a change.
+With Width up, raise Focus to keep the bass centered and narrow the stereo image as the
+last notes fade. Both controls start at zero.
 Double-clicking a Data control now resets it
 for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
 switch load on V1. The desktop version number stays at 0.1.6 for this development build.

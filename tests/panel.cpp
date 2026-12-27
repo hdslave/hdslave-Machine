@@ -84,10 +84,14 @@ int main (int argc, char** argv)
         for (int k = 0; k < 6; ++k) assert (paramIndex (bank.param_ids[k]) >= 0), ids.insert (bank.param_ids[k]);
         if (i == 1) assert (bank.param_ids[4] == ParamId::fmB1Phase && bank.param_ids[5] == ParamId::fmWidth);
         if (i == 6) assert (bank.param_ids[4] == ParamId::fmMixSweep && bank.param_ids[5] == ParamId::fmSweepTime);
-        if (i == 2 || i == 3) assert (bank.param_ids[4] == ParamId::fmAMode + i - 2);
+        if (i == 2 || i == 3)
+        {
+            assert (bank.param_ids[4] == ParamId::fmAMode + i - 2);
+            assert (bank.param_ids[5] == ParamId::fmReleaseMix + i - 2);
+        }
         assert (bank.param_ids[6] == CLAP_INVALID_ID && bank.param_ids[7] == CLAP_INVALID_ID);
     }
-    assert (ids.size() == 154 && !remote->get (p, remote->count (p), &bank));
+    assert (ids.size() == 156 && !remote->get (p, remote->count (p), &bank));
     const clap_output_events out {nullptr, accept};
     const clap_input_events empty {nullptr, [] (const clap_input_events*) { return 0u; },
                                     [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return nullptr; }};
@@ -506,13 +510,13 @@ int main (int argc, char** argv)
     tap (26, 42);
     flush();
     assert (value (ParamId::machine) == fmTone);
-    // Both operator modes on the last FM ENV row, here at half scale.
+    // Both operator modes on the fifth FM ENV row, here at half scale.
     frame();
     tap (192, 10);
     frame();
     for (int k = 0; k < 2; ++k)
     {
-        tap (220 + k * 136, 130);
+        tap (220 + k * 136, 112);
         frame();
         tap (300, 70);
         flush();
@@ -535,5 +539,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 154 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 156 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

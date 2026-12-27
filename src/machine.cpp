@@ -687,6 +687,8 @@ void fillModel (Plugin& p)
             const Param& mode = paramAt ((uint32_t) paramIndex (fmAMode + k));
             addRow (p, mode.id, ui::Group::FmEnv, ui::Role::FmMode, (uint8_t) k, mode.screen, 2, false, mode.def, kind, bd);
         }
+        addShared (p, ui::Group::FmEnv, ui::Role::FmReleaseMix, fmReleaseMix, kind);
+        addShared (p, ui::Group::FmEnv, ui::Role::FmFocus, fmFocus, kind);
     }
     addShared (p, ui::Group::Filter, ui::Role::FilterFreq, filterFreq, kind);
     addShared (p, ui::Group::Filter, ui::Role::FilterReso, filterReso, kind);

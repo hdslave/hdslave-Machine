@@ -64,6 +64,10 @@ Check levels on saved V2 patches that use 7. **FM Bell** now loads with **VOLUME
 
 In FM Tone V2 scroll past Engine to **B1 Phase** and **Width**. B1 Phase sets where B1 starts its cycle at each strike. Width spreads the upper frequencies in stereo. The last two LFO rows, **Mix Sweep** and **Sweep Time**, move Mix once per note without taking over the regular LFO. Try a negative sweep with a one-second cycle on algorithm 7. Listen for the two paths to cancel and reinforce each other as the balance changes. Re-strike after changing the phase or sweep.
 
+**Release and stereo focus in 0.2.15**
+
+In **FM ENV**, set **Rel Mix** before striking a note. Release the key to bring up the Y path with positive values or the X path with negative values. Try +40 with algorithm 7, Mix near X and a long amp release. With Width up, increase **Focus** to center the bass and bring the left and right channels closer together as the last notes fade. Both controls start at zero.
+
 **FM envelopes and shared voice controls**
 
 Since 0.2.13 scroll past **B Level** for **A Mode** and **B Mode**. Select A Mode to put both controls on K1 and K2. The pictures and knob labels below show the earlier layout. The modes apply at the next V2 note. **TRIG** starts decay immediately after attack. **GATE** sustains until key release or pedal up. B1 and B2 share B Mode. Use a long amp release to hear the change. V1 ignores both modes.

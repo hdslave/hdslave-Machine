@@ -522,6 +522,24 @@ public:
                 std::any_of (std::begin (voices), std::end (voices), [] (const Voice& x) {
                     return x.on && x.kind == fmTone && x.engine != drums::v1;
                 });
+            // Keep the bass centered, then bring the sides in as the
+            // last key fades. One control update for the whole FM bus.
+            const float focus = v[ParamId::fmFocus];
+            if (stereo && focus > 0.0f && (boundary || !fmWidthBus.valid))
+            {
+                float level = 0.0f;
+                for (const auto& voice : voices)
+                    if (voice.on && voice.kind == fmTone && voice.engine != drums::v1)
+                    {
+                        if (voice.ampStage != Voice::release && voice.ampStage != Voice::ended)
+                        {
+                            level = 1.0f;
+                            break;
+                        }
+                        level = std::max (level, voice.amp);
+                    }
+                fmWidthBus.narrow = 0.85f * (1.0f - std::sqrt (std::sqrt (level)));
+            }
             for (auto& voice : voices)
                 if (voice.on)
                 {
@@ -532,7 +550,7 @@ public:
                 }
             if (stereo)
             {
-                fmWidthBus.apply (left + done, right + done, n, amount);
+                fmWidthBus.apply (left + done, right + done, n, amount, focus);
                 if (subEnd && amount == 0.0f && fmWidthBus.gain < 1e-6f) fmWidthBus.reset();
             }
             else if (fmWidthBus.valid) fmWidthBus.reset();
@@ -901,6 +919,7 @@ private:
         {
             voice.ph[fm::B1] = dsp::turns (v[ParamId::fmB1Phase]);
             auto& fmVoice = fmStates[&voice - voices];
+            fmVoice.releaseMix = v[ParamId::fmReleaseMix];
             fmVoice.depthMix = v[ParamId::fmMixSweep];
             if (fmVoice.depthMix != 0.0f)
                 fmVoice.step = invRate / std::max (0.005f, timeSeconds (v[ParamId::fmSweepTime]));
@@ -1388,7 +1407,12 @@ private:
         if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);
         if (slow)
         {
-            const float mix = state.mixAt (p.knob[7], sub - at);
+            // Move the center of the sweep. A sweep pinned to an endpoint
+            // can leave the silent path asleep until it actually crosses back.
+            float base = p.knob[7];
+            if (state.releaseMix != 0.0f && voice.ampStage == Voice::release)
+                base = state.released (base, voice.amp);
+            const float mix = state.mixAt (base, sub - at);
             if (mixFor != mix)
             {
                 mixFor = mix;
