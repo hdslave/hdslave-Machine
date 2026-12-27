@@ -807,6 +807,49 @@ void fmEngines()
         const auto a = bins (l, 12000);
         CHECK (a[352] > 0.01 && a[64] < a[352] * 0.001);
     }
+    // With both modulation levels at zero, Y still carries B1 in 4 and A in 5.
+    // In 7 both Bs follow the envelope, so the same setting must be silent.
+    for (int route : { 4, 5, 7 })
+    {
+        Instance m;
+        m.setup (pureSine);
+        m.setup ({ { "Data A", (route - 1) / 7.0 }, { "Data H", 1.0 }, { "Data C", 6.0 / 22.0 }, { "Data D", 3.0 / 22.0 } });
+        m.render (0.4, { { 0, At::on, 69, 1.0 } }, l, r);
+        const auto a = bins (l, 12000);
+        if (route == 7) CHECK (peak (l, 0) < 1e-6);
+        else if (route == 4) CHECK (a[11] > 0.01 && a[22] < 1e-5);
+        else CHECK (a[22] > 0.01 && a[11] < 1e-5);
+    }
+    // Only B1 is up. Each of the two audible B1 taps should halve in amplitude
+    // at half envelope on either envelope path, with no steady tone underneath.
+    for (int route : { 7, 8 })
+        for (bool fast : { false, true })
+        {
+            double amplitude[3];
+            for (int k = 0; k < 3; ++k)
+            {
+                Instance m;
+                m.setup (pureSine);
+                m.setup ({ { "Data A", (route - 1) / 7.0 }, { "Data H", 1.0 }, { "Data D", 3.0 / 22.0 },
+                           { "FM B Level", 43.0 / 127.0 }, { "FM B Attack", 0.0 }, { "FM B End", 0.5 * k },
+                           { "FM B Decay", fast ? 0.0 : 0.3 } });
+                m.render (0.4, { { 0, At::on, 69, 1.0 } }, l, r);
+                amplitude[k] = rms (l, 12000, 14400);
+            }
+            CHECK (amplitude[2] > 0.01 && amplitude[0] < 1e-5);
+            CHECK (std::fabs (amplitude[1] / amplitude[2] - 0.5) < 0.005);
+        }
+    // B2 alone on X beside C in 8. With C at 440 Hz and B2 at 880 Hz,
+    // full DETUNE raises B2 by an eighth of the key frequency (55 Hz).
+    {
+        Instance m;
+        m.setup (pureSine);
+        m.setup ({ { "Data A", 1.0 }, { "Data B", 3.0 / 22.0 }, { "Data I", 6.0 / 22.0 }, { "Data F", 1.0 },
+                   { "FM B Level", 1.0 }, { "FM B Attack", 0.0 }, { "FM B End", 1.0 } });
+        m.render (0.5, { { 0, At::on, 69, 1.0 } }, l, r);
+        const auto a = bins (l, 12000);
+        CHECK (a[11] > 0.01 && a[23] > 0.01 && a[23] > 4 * a[21]);
+    }
     // FDBK: B1 alone (algorithm 8's Y), a sine, then a saw's harmonics around 3/10.
     {
         Instance m;
@@ -858,7 +901,7 @@ void fmEngines()
     // Strike a second key on an ALGO change between grid points. Y switches
     // from B1 to A for both voices even if the host splits the next frame.
     {
-        const std::vector<At> change { { 0, At::on, 48, 1.0 }, { 1003, At::param, 0, 3.0 / 7.0, "Data A" }, { 1003, At::on, 55, 0.8 } };
+        const std::vector<At> change { { 0, At::on, 48, 1.0 }, { 1003, At::param, 0, 4.0 / 7.0, "Data A" }, { 1003, At::on, 55, 0.8 } };
         auto play = [&] (uint32_t block, std::vector<float>& left, std::vector<float>& right) {
             Instance m;
             m.setup ({ { "Data A", 0.0 }, { "Data H", 1.0 }, { "FM A Level", 0.0 }, { "FM B Level", 0.7 } });

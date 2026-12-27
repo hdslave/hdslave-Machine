@@ -137,10 +137,10 @@ inline constexpr Algorithm algorithms[8] = {
     { { bit (A) | bit (B1), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, A, false },           // 1: A > C, B2 > B1 > C
     { { bit (A), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, B2, false },                     // 2: A > C, B2 > B1
     { { bit (A), 0, bit (A), bit (A) }, { bit (C) | bit (B2), bit (B1) }, { 0, 0 }, A, true },       // 3: A > C, B1 and B2
-    { { bit (A), bit (B1), bit (B2), 0 }, { bit (C), bit (A) }, { 0, 0 }, B2, false },               // 4: B2 > B1 > A > C
+    { { bit (A), bit (B1), bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, B2, false },              // 4: B2 > B1 > A > C, tap B1 for Y
     { { bit (A), bit (B1) | bit (B2), bit (B2), 0 }, { bit (C), bit (A) }, { 0, 0 }, B1, false },    // 5: B2 > B1, both > A > C
     { { bit (A) | bit (B2), 0, bit (A) | bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, A, true },  // 6: A and B2 > C and B1
-    { { bit (A), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { bit (A), bit (B2) }, A, false },         // 7: A > C, B2 > B1, all heard
+    { { bit (A), 0, bit (B2), 0 }, { bit (C), 0 }, { bit (A), bit (B1) | bit (B2) }, A, false },      // 7: A > C, B2 > B1, both Bs shaped
     { { bit (A), 0, 0, 0 }, { bit (C), 0 }, { bit (B2), bit (B1) }, B1, false },                     // 8: A > C, B1 and B2 alone
 };
 
@@ -216,11 +216,16 @@ inline float feedbackTurns (float x)
     return 0.2f * rise * rise * (3.0f - 2.0f * rise) + 0.07f * middle * middle + 1.55f * cube * cube * x;
 }
 
-// DETUNE: how far A's ratio moves up and B2's down. Slight up to the middle, then steeper.
+// DETUNE raises A and B2 at different rates. The offset is in ratio units, independent of the chosen ratio.
 inline float detuneRatio (float x)
 {
     const float cube = x * x * x;
     return x * (0.001f + 0.097f * cube * cube);
+}
+inline float detuneB2 (float x)
+{
+    const float square = x * x;
+    return 0.125f * x * square * square;
 }
 // B LEV sets both Bs: B1 rises alone, hands over to B2, and comes back beside it.
 inline void levelsB (float x, float& b1, float& b2)
@@ -298,18 +303,19 @@ struct Ramp
 struct Response
 {
     float linear = 0.0f, fourth = 0.0f;
+    float audible = 0.0f; // gain of an operator heard directly through its envelope, independent of FM index
     float at (float e) const { return e * (linear + fourth * (e * e * e)); }
     void scale (float gain) { linear *= gain, fourth *= gain; }
 };
 inline Response response (float level)
 {
     const float square = level * level;
-    return { 0.1f * level, 0.9f * square * square };
+    return { 0.1f * level, 0.9f * square * square, level };
 }
 
 struct State
 {
-    Response level[3], previous[3]; // A, B1 and B2, in phase units
+    Response level[3], previous[3]; // A, B1 and B2
     uint8_t outputs = 0, active = 0;
     Ramp env[2], depth[3];          // the envelopes, and the levels through them, while `ramps`
     Ramp mix[2];                    // X and Y
@@ -404,19 +410,14 @@ void run (uint32_t phase, uint32_t inc, const Source* by, int sources, Depths de
 inline void readWave (float* out, const uint32_t* p, const float* wave, uint32_t n)
 {
     using namespace simd;
-    alignas (16) uint32_t index[fast];
-    alignas (16) float part[fast];
     for (uint32_t i = 0; i < n; i += 4)
     {
         const U a = load (p + i);
-        store (index + i, shift<32 - waveBits> (a));
-        store (part + i, fraction<32 - waveBits> (a));
-    }
-    for (uint32_t i = 0; i < n; i += 4)
-    {
+        alignas (16) uint32_t index[4];
+        store (index, shift<32 - waveBits> (a));
         F at, next;
-        pairs (wave, index + i, at, next);
-        const F t = load (part + i);
+        pairs (wave, index, at, next);
+        const F t = fraction<32 - waveBits> (a);
         store (out + i, mulAdd (mulSub (at, at, t), next, t));
     }
 }
@@ -603,22 +604,34 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
                 if (e >= 1.0f) e = 1.0f, stage[k] = 1;
                 level[k][i] = e;
             }
+            // A settled envelope stays at the same float, even if its partner
+            // is moving fast enough to require the per-frame path.
+            if (i == 0 && end + (e - end) * decay == e)
+            {
+                for (; i < frames; i += 4) store (level[k] + i, all (e));
+                continue;
+            }
             for (; i < n; ++i) e = end + (e - end) * decay, level[k][i] = e;
             env[k] = e;
             for (; i < frames; ++i) level[k][i] = e;
         }
-    for (int k = 0; k < 3; ++k)
+    for (int k = 0; exact && k < 3; ++k)
     {
         const uint8_t op = (uint8_t) (1u << (k + 1));
-        if (!(path.live & s.active & op)) continue;
-        if (! exact)
-        {
-            if (path.shaped & op) travel (depth[k], s.depth[k], nullptr);
-            continue;
-        }
+        if (! (path.live & s.active & op)) continue;
         // Smooth changes in knob level and high-note limiting while the envelope moves.
         const Response& a = s.previous[k];
         const Response& b = s.level[k];
+        if (a.linear == b.linear && a.fourth == b.fourth)
+        {
+            const F l = all (a.linear), q = all (a.fourth);
+            for (uint32_t i = 0; i < frames; i += 4)
+            {
+                const F e = load (level[k > 0] + i);
+                twice (depth[k] + 2 * i, mul (e, mulAdd (l, q, mul (mul (e, e), e))));
+            }
+            continue;
+        }
         const F dl = all ((b.linear - a.linear) * (1.0f / most)), dq = all ((b.fourth - a.fourth) * (1.0f / most));
         F t = first;
         for (uint32_t i = 0; i < frames; i += 4)
@@ -630,6 +643,14 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         }
     }
 
+    // Limiting phase depth can silence a modulation path while the operator
+    // itself is still audible (e.g. A beside a high C in algorithm 7).
+    uint8_t heard = path.direct;
+    if (path.shaped)
+        for (int k = A; k <= B2; ++k)
+            if ((path.shaped >> k & 1) && (s.previous[k - 1].audible || s.level[k - 1].audible)
+                && (exact || ! s.env[k != A].still()))
+                heard |= (uint8_t) (1u << k);
     alignas (16) float wave[4][fast];
     static constexpr Op orders[2][4] = { { B2, B1, A, C }, { A, B2, B1, C } };
     for (const Op op : orders[route.first])
@@ -638,7 +659,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         phases[op] += inc * 2 * n;
         const uint8_t to = (uint8_t) (1u << op);
         // One that rests is heard from no more, unless it is heard itself.
-        if (! ((path.direct | (path.live & s.active)) & to)) continue;
+        if (! ((heard | (path.live & s.active)) & to)) continue;
         Source by[3];
         int sources = 0;
         Depths depths = exact ? exactly : steady;
@@ -714,18 +735,33 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         const uint8_t moving = mix.steady() ? 0 : route.direct[side];
         if ((moving | route.shaped[side]) == 0) continue;
         alignas (16) float gain[fast];
-        travel (gain, mix, nullptr);
+        if (moving) travel (gain, mix, nullptr);
         const F share = all (route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f);
-        const F toLevel = all (1.0f / std::max (1e-9f, set.index * phaseUnit));
         for (int k = 0; k < 4; ++k)
         {
             const float* x = wave[k];
             if (moving >> k & 1)
                 for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (load (sum + i), mul (load (x + i), share), load (gain + i)));
-            else if ((route.shaped[side] & s.active) >> k & 1)
-                for (uint32_t i = 0; i < count; i += 4)
-                    store (sum + i, mulAdd (load (sum + i), mul (mul (load (x + i), toLevel), load (depth[k - 1] + i)), load (gain + i)));
         }
+        for (int k = A; k <= B2; ++k)
+            if ((route.shaped[side] & heard) >> k & 1)
+            {
+                // Interpolate the audible level independently of FM depth on the
+                // same grid as MIX, following a fast envelope sample by sample.
+                const float* x = wave[k];
+                const int b = k != A;
+                Ramp tap { mix.from * s.previous[k - 1].audible, mix.to * s.level[k - 1].audible };
+                if (! exact) tap.from *= s.env[b].from, tap.to *= s.env[b].to;
+                if (! exact && tap.steady())
+                {
+                    for (uint32_t i = 0; i < count; i += 4)
+                        store (sum + i, mulAdd (load (sum + i), load (x + i), all (tap.to)));
+                    continue;
+                }
+                travel (gain, tap, exact ? level[b] : nullptr);
+                for (uint32_t i = 0; i < count; i += 4)
+                    store (sum + i, mulAdd (load (sum + i), load (x + i), load (gain + i)));
+            }
     }
     if (s.driving || s.turns)
     {

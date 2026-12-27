@@ -48,13 +48,13 @@ Push to edit. Minus and Plus jump between groups. Each machine supplies its own 
 | K3 · RATIO A | Tune operator A relative to the played pitch. |
 | K1 · RATIO B (now RATIO B1) | Tune operator B1 relative to the played pitch. |
 | K2 · HARM | Add partials to C (−) or to A and B1 (+). |
-| K3 · DETUNE | Move A up and B2 down in pitch. |
+| K3 · DETUNE | Raise A and B2 at different rates on V2. |
 | K2 · FDBK | Feed an operator back into itself for brighter FM tones. |
 | K3 · MIX | Move between the algorithm’s two outputs. |
 | RATIO B2 (0.2.5) | Tune operator B2 relative to the played pitch. |
 | ENGINE (0.2.5) | V2 is the current sound. V1 is the one up to 0.2.4, which older projects keep. |
 
-In 0.2.9, saved V2 sounds use the new FM response. Raise **FM A End** a little for a brighter decay. The bottom half of **DETUNE** gives finer control over slow beating. **FDBK** adds more edge near its midpoint.
+From 0.2.10, V2 takes Y from B1 in algorithm 4. In algorithm 7, both B operators follow the B envelope. In 7 and 8, an operator heard through its envelope can stay audible at lower levels. Check saved V2 sounds with **MIX** toward Y. Raise **FM A End** a little for a brighter decay. The bottom half of **DETUNE** gives finer control over slow beating. **FDBK** adds more edge near its midpoint.
 
 **FM envelopes and shared voice controls**
 

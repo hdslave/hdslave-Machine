@@ -120,11 +120,11 @@ int main (int argc, char** argv)
     phaseSteps ();
     Client c (argv[1]);
     // Reuse the same instance across rates. The first four hashes come from the released SP-16 0.2.1-sp16.4 CLAP: every V1
-    // must keep them. The other eight runs use FM TONE V2's revised level, feedback and detune curves in 0.2.9.
+    // must keep them. The other eight runs use FM TONE V2's routing and B2 detune from 0.2.10.
     static const struct { int fm, others; uint64_t hash[4]; } expected[] = {
         { 0, 0, { 0xb0a2f168a4a81f79ULL, 0x9f194b57dcd08c73ULL, 0x03524bbb2478b63dULL, 0x84b29e0263ae13f5ULL } },
-        { 1, 0, { 0x459fc8b3248655fdULL, 0x1f4221b8465f62c9ULL, 0xc95e79258a676625ULL, 0x327431cac7d01491ULL } },
-        { 1, 1, { 0x0213e93351942c8dULL, 0x7c8742f6ac8d8783ULL, 0x802324230303de31ULL, 0xe0f5d12bee504825ULL } } };
+        { 1, 0, { 0x05ab7afd36b173c1ULL, 0x32f5c88d9de55265ULL, 0xb7e9ed833bedccb9ULL, 0x2e7c1a581a18b547ULL } },
+        { 1, 1, { 0xa17cc16f92b4c811ULL, 0x4181f1ce502c40afULL, 0xd37ffaa487f684c5ULL, 0x07ff1b77c891d34bULL } } };
     int wrong = 0;
     for (const auto& run : expected)
     {

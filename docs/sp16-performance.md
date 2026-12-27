@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.9](#fm-tone-v2-response-029) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.10](#fm-tone-v2-routing-0210) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -221,3 +221,30 @@ For modes 70–75 and 80–85 the host sends volume at intervals of 1, 2, 3, 4, 
 The first nine rows use `tests/bench-sp16.cpp` modes 0, 19, 20, 22, 23, 24, 28, 70 and 80. The last five are additional runs of the busy patch. Fast decay sets both decays to zero and A/B END to 0.5/0.7. Moving levels alternate A/B between 0.4/0.5 and 0.8/0.95 each callback. Algorithm 4 uses that movement with the original envelopes. Algorithm 7 holds the levels fixed. The last row strikes eight keys at frame 5 every eight callbacks.
 
 All 24 FM workloads changed audio with the new response. Four controls (MALLET and PLUCK, sustained and replaced) retained their audio hashes. The standard benchmark's identical-audio check still applies to speed-only changes. These comparisons used its counter with separate hashes for each build.
+
+## FM TONE V2 routing (0.2.10)
+
+We compared `a1c93c7` (0.2.9-sp16.1, SHA-256 `e2d66a21227e630918409462ba29a645ac67c762324b89ee12991f6f3c03d3f9`) with 0.2.10-sp16.1 (`cb8b4c1fa8c8e9735be522580e292b5ec7a53c8f38d86249734bf32b20600d7c`) under Cortex-A9 QEMU. Each pair goes from 0.2.9 to 0.2.10. We counted 145 consecutive 64-frame callbacks at 44.1 kHz in each of two stack layouts. The peak pair sums the two most expensive adjacent callbacks. Cache columns give modeled mean misses per callback over both layouts. None of these measures establish physical SP-16 timing.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1D misses | L1I misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 61,939 → 61,636 | −0.5% | 61,939 → 61,636 | 123,878 → 123,272 | 2.3 → 2.3 | 12.2 → 2.2 |
+| FM Keys triad | 29,849 → 29,672 | −0.6% | 31,604 → 31,401 | 63,208 → 62,802 | 1.8 → 1.8 | 12.3 → 2.4 |
+| Eight busy voices | 96,949 → 94,214 | −2.8% | 96,958 → 94,223 | 193,907 → 188,437 | 19.3 → 8.6 | 12.8 → 7.7 |
+| Replace eight | 98,851 → 96,070 | −2.8% | 218,677 → 213,358 | 417,322 → 406,532 | 66.7 → 57.6 | 14.5 → 9.6 |
+| Replace twice | 99,206 → 96,418 | −2.8% | 271,623 → 265,336 | 470,268 → 458,510 | 27.5 → 16.4 | 14.8 → 10.0 |
+| Replace at frame 7 | 99,010 → 96,225 | −2.8% | 241,706 → 235,747 | 440,351 → 428,921 | 66.7 → 57.7 | 15.0 → 10.2 |
+| Repeated chords, panel open | 117,441 → 114,239 | −2.7% | 272,515 → 266,228 | 472,140 → 460,382 | 120.1 → 105.1 | 20.2 → 18.4 |
+| Same volume every frame | 104,717 → 101,678 | −2.9% | 1,223,265 → 1,176,514 | 1,320,227 → 1,270,741 | 21.0 → 9.7 | 13.4 → 9.1 |
+| Moving volume every frame | 104,744 → 101,706 | −2.9% | 1,223,265 → 1,176,514 | 1,324,195 → 1,274,709 | 21.1 → 9.7 | 13.6 → 9.3 |
+| Fast decay | 113,622 → 105,127 | −7.5% | 113,631 → 105,136 | 227,253 → 210,263 | 31.3 → 19.6 | 2.9 → 7.8 |
+| Fast decay, moving levels | 133,716 → 126,037 | −5.7% | 133,725 → 126,046 | 267,440 → 252,082 | 51.2 → 33.8 | 254.7 → 267.6 |
+| Algorithm 4, moving levels | 133,256 → 128,377 | −3.7% | 133,495 → 128,616 | 266,518 → 256,760 | 158.3 → 90.9 | 228.0 → 249.8 |
+| Algorithm 7 | 110,470 → 101,159 | −8.4% | 110,479 → 101,168 | 220,949 → 202,327 | 45.6 → 20.2 | 12.9 → 7.8 |
+| Strike every eight blocks | 135,029 → 131,363 | −2.7% | 243,093 → 237,142 | 441,963 → 430,541 | 152.2 → 136.9 | 25.2 → 26.8 |
+
+This uses the [0.2.9 workloads](#fm-tone-v2-response-029). A third build contained the sound changes alone. All 28 workload hashes matched that build after optimization, as did all 186 fingerprints. Both stack layouts gave identical instruction counts and audio within each build. MALLET and PLUCK retained their 0.2.9 audio in the four control cases.
+
+All 24 FM cases used fewer instructions at the mean, at the peak and across the worst two and eight consecutive callbacks.
+
+The oscillator reads four interpolated wave samples at a time without storing two full arrays of lookup positions. A fast envelope can reuse a value once the next sample rounds to that same value. Unchanged modulation coefficients and audible gains skip their ramps. Some instruction cache estimates still increase with moving levels, and per-frame automation remains expensive.

@@ -887,7 +887,7 @@ private:
                 std::memcpy (state.tuning, key, sizeof (key));
                 state.bound[0] = a, state.bound[1] = b;
                 const float detune = fm::detuneRatio (p.knob[5]);
-                const float hzs[] { hz * p.v[1], hz * (p.v[2] + detune), hz * p.v[3], hz * (p.v[8] - detune) };
+                const float hzs[] { hz * p.v[1], hz * (p.v[2] + detune), hz * p.v[3], hz * (p.v[8] + fm::detuneB2 (p.knob[5])) };
                 for (int k = 0; k < 4; ++k) voice.fmInc[k] = dsp::step (hzs[k], 0.5f * invRate);
                 const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
                 if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);
