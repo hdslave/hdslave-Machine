@@ -456,18 +456,21 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 148);
+    CHECK (count == 150);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
         clap_param_info info {};
         CHECK (m.params->get_info (m.plugin, i, &info));
         CHECK (seen.insert (info.id).second);
+        if (i >= 148) CHECK (info.id == 228 + (i - 148) && info.default_value == 0 && info.max_value == 1);
         CHECK (info.default_value >= info.min_value && info.default_value <= info.max_value);
         CHECK ((info.flags & CLAP_PARAM_IS_AUTOMATABLE) != 0);
         double v = 0.0;
         CHECK (m.params->get_value (m.plugin, info.id, &v) && v == info.default_value);
     }
+    CHECK (m.id ("FM A Mode") == 228 && m.id ("FM B Mode") == 229);
+    CHECK (m.text ("FM A Mode", 0) == "TRIG" && m.text ("FM B Mode", 1) == "GATE");
     // Fixed ids: a project keeps its values by them.
     CHECK (m.id ("Machine") == 0 && m.id ("Data A") == 1 && m.id ("Data H") == 8 && m.id ("FM A Attack") == 9 && m.id ("Filter Freq") == 17);
     CHECK (m.id ("Amp Attack") == 23 && m.id ("LFO Speed") == 29 && m.id ("LFO Dest") == 32);
@@ -755,6 +758,19 @@ void fmEngines()
             CHECK (m.loadPreset (key) && m.text ("Data J") == "V2");
     }
 
+    // Missing modes on an earlier V2 project always mean TRIG, even
+    // when the sound being replaced had both gates active.
+    {
+        Instance m, back;
+        m.setup ({{"FM A Mode", 1}, {"FM B Mode", 1}});
+        const auto saved = savedState (m);
+        loadState (back, saved);
+        CHECK (back.value ("FM A Mode") == 1 && back.value ("FM B Mode") == 1);
+        loadState (back, stateWithout (saved, {228, 229}));
+        CHECK (back.text ("Data J") == "V2" && back.value ("FM A Mode") == 0 && back.value ("FM B Mode") == 0);
+        CHECK (m.loadPreset ("fm-bell") && m.value ("FM A Mode") == 0 && m.value ("FM B Mode") == 0);
+    }
+
     // The amplitude at each multiple of 40 Hz, from 1200 samples: a 440 Hz key's harmonics are the elevenths of
     // them, so what lies between is not the tone's.
     auto bins = [] (const std::vector<float>& x, size_t from) {
@@ -846,6 +862,65 @@ void fmEngines()
             const double expected = 1.0 / (1.0 + (v - 1.0) * (y ? 0.125 : 0.0625));
             CHECK (std::fabs (level[0][k] / level[1][k] - expected) < 0.012);
         }
+    }
+    // Isolate the direct A and B2 taps in 7. The other group has the
+    // opposite mode. A held gate sustains until note-off, then decays
+    // while the amp is still audible. Automating mode affects new notes.
+    for (bool b : {false, true})
+        for (bool gated : {false, true})
+        {
+            const std::vector<At> gateNotes {
+                {7, At::on, 69}, {2000, At::param, 0, gated ? 0. : 1., b ? "FM B Mode" : "FM A Mode"}, {9611, At::off, 69}
+            };
+            auto run = [&] (Instance& m, const std::vector<At>& events, unsigned block) {
+                m.setup (pureSine);
+                m.setup ({{"Data A", 6.0 / 7.0}, {"Data H", b ? 1. : 0.},
+                          {"Data B", 3.0 / 22.0}, {"Data C", 6.0 / 22.0}, {"Data D", 3.0 / 22.0}, {"Data I", 6.0 / 22.0},
+                          {"FM A Mode", b != gated ? 1. : 0.}, {"FM B Mode", b == gated ? 1. : 0.},
+                          {"FM A Attack", .25}, {"FM B Attack", .25}, {"FM A Decay", .45}, {"FM B Decay", .45},
+                          {"FM A End", 0.}, {"FM B End", 0.}, {"Amp Release", .95}});
+                m.render (.4, events, l, r, block);
+            };
+            Instance m, split;
+            run (m, gateNotes, 64);
+            const auto held = bins (l, 7200), tail = bins (l, 15600);
+            CHECK (gated ? held[22] > 0.01 : held[22] < 0.0001);
+            // A fading C leaks into the adjacent harmonics of a rectangular
+            // window. Bound A relative to C (-60 dB) and B against silence.
+            CHECK (b ? tail[22] < 0.0001 : tail[11] > 0.01 && tail[22] < tail[11] * 0.001);
+            l2 = l, r2 = r;
+            run (split, gateNotes, 37);
+            CHECK (l == l2 && r == r2);
+            if (gated)
+            {
+                Instance pedal;
+                run (pedal, {{7, At::on, 69}, {200, At::midi, 0, 0, "", {0xb0, 64, 127}},
+                             {1111, At::off, 69}, {9611, At::midi, 0, 0, "", {0xb0, 64, 0}}}, 17);
+                CHECK (l == l2 && r == r2);
+            }
+        }
+    // The release lands during a slow attack, not at the end of its
+    // sub-block. With both B taps alone, it should never reach full level.
+    for (unsigned block : {1u, 37u, 64u, 257u})
+    {
+        Instance m;
+        m.setup (pureSine);
+        m.setup ({{"Data A", 6.0 / 7.0}, {"Data H", 1.}, {"FM B Mode", 1}, {"FM B Attack", .69},
+                  {"FM B End", 0.}, {"FM B Decay", .45}, {"Amp Release", .95}});
+        m.render (.25, {{3, At::on, 69}, {3041, At::off, 69}}, l, r, block);
+        CHECK (rms (l, 1800, 3000) > .001 && peak (l, 8000) < .0001);
+        if (block == 1) l2 = l, r2 = r;
+        else CHECK (l == l2 && r == r2);
+    }
+    {
+        Instance a, b;
+        a.setup (patch);
+        b.setup (patch);
+        a.setup ({{"Data J", 0.}});
+        b.setup ({{"Data J", 0.}, {"FM A Mode", 1.}, {"FM B Mode", 1.}});
+        a.render (.8, notes, l, r);
+        b.render (.8, notes, l2, r2);
+        CHECK (l == l2 && r == r2);
     }
     // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.
     for (int rate : { 44100, 48000 })

@@ -680,6 +680,11 @@ void fillModel (Plugin& p)
             const Param& par = paramAt ((uint32_t) paramIndex (fmAAttack + k));
             addRow (p, fmAAttack + k, ui::Group::FmEnv, roles[k % 4], (uint8_t) (k / 4), par.screen, 0, false, par.def, kind, bd);
         }
+        for (uint32_t k = 0; k < 2; ++k)
+        {
+            const Param& mode = paramAt ((uint32_t) paramIndex (fmAMode + k));
+            addRow (p, mode.id, ui::Group::FmEnv, ui::Role::FmMode, (uint8_t) k, mode.screen, 2, false, mode.def, kind, bd);
+        }
     }
     addShared (p, ui::Group::Filter, ui::Role::FilterFreq, filterFreq, kind);
     addShared (p, ui::Group::Filter, ui::Role::FilterReso, filterReso, kind);

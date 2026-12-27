@@ -16,6 +16,9 @@ in 7 and 8, and raise B2 with DETUNE. The 0.2.11 changes extend the A and B deca
 let those layers ring even with modulation at zero. FM Bell now loads with VOLUME at −18.5 dB
 for eight-note chords. Saved projects keep their own volume. The 0.2.12 changes lower the A and B
 outputs in algorithm 7 and give their decays a gentler start and a faster fall.
+The 0.2.13 update adds A MODE and B MODE on the second FM TONE voice panel. Both default to
+TRIG for the previous response. On V2, choose GATE to sustain the selected group until key release.
+The change applies to the next note. B MODE controls both B operators.
 Double-clicking a Data control now resets it
 for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
 switch load on V1. The desktop version number stays at 0.1.6 for this development build.

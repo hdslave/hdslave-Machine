@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.12](#fm-tone-v2-decay-0212) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.13](#fm-tone-v2-gates-0213) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -306,3 +306,35 @@ The [0.2.11 workloads](#fm-tone-v2-decay-0211) use eight notes in the last two r
 With both outputs audible and MIX steady, algorithm 7 combines C, A and both Bs in one pass. Held envelopes skip the gain buffers. For a slow decay, the rate updates every 32 frames. Fast decays and turns use the per-frame path. Before the mixer optimization, the new curves took 96,151 instructions per held block and 105,943 per decaying block. Optimizing the mixer preserved all 186 fingerprints, the audio hashes of all 30 workloads and the samples in 48 stereo renders. Only algorithm 7 and FM Bell changed fingerprints against 0.2.11.
 
 The mean, peak, worst adjacent pair and worst run of eight all fell by about 5.2% on held algorithm 7, 4.4% during decay and 5.7% on FM Bell. Other FM means increased by less than 0.5%. The cache model shows lower instruction misses on both algorithm 7 cases and more data misses on FM Bell. Timing on the unit remains open.
+
+## FM TONE V2 gates (0.2.13)
+
+We compared `025459d` (0.2.12-sp16.1, SHA-256 `e2e94b9fd366aa68b07258ecae32aac8ec5597c20afe14c463caaff3808e7e8b`) with 0.2.13-sp16.1 (`a79361bd02227991d6e2d2b891da646d36668a60d158683e23a3da8d83982961`) under Cortex-A9 QEMU. Each pair goes from 0.2.12 to 0.2.13. Both stack layouts cover the same 145 consecutive 64-frame callbacks at 44.1 kHz. Peak pair is the largest sum of two consecutive callbacks. Cache columns are modeled mean misses per callback over both layouts. These counts cannot establish a physical deadline.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1D misses | L1I misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 62,212 → 62,268 | +0.1% | 62,212 → 62,268 | 124,424 → 124,536 | 5.3 → 2.3 | 2.3 → 2.3 |
+| FM Keys triad | 29,914 → 29,940 | +0.1% | 31,647 → 31,673 | 63,294 → 63,346 | 1.8 → 1.8 | 2.5 → 2.5 |
+| Eight busy voices | 91,334 → 91,486 | +0.2% | 91,343 → 91,495 | 182,677 → 182,981 | 9.7 → 16.8 | 8.7 → 29.6 |
+| Replace eight | 93,139 → 93,294 | +0.2% | 207,362 → 207,810 | 394,776 → 395,520 | 50.1 → 45.8 | 14.9 → 32.5 |
+| Replace twice | 93,481 → 93,638 | +0.2% | 258,516 → 259,199 | 445,930 → 446,909 | 16.5 → 23.6 | 11.2 → 31.4 |
+| Replace at frame 7 | 93,291 → 93,446 | +0.2% | 229,375 → 229,834 | 416,789 → 417,544 | 50.4 → 45.9 | 15.4 → 33.6 |
+| Repeated chords, panel open | 110,848 → 111,042 | +0.2% | 259,408 → 260,091 | 447,802 → 448,781 | 88.2 → 86.8 | 33.6 → 30.9 |
+| Same volume every frame | 98,620 → 98,777 | +0.2% | 1,147,794 → 1,148,630 | 1,239,141 → 1,240,129 | 10.9 → 17.7 | 9.7 → 30.4 |
+| Moving volume every frame | 98,647 → 98,804 | +0.2% | 1,147,794 → 1,148,630 | 1,243,109 → 1,244,097 | 11.0 → 17.7 | 9.9 → 30.6 |
+| Fast decay | 105,287 → 105,823 | +0.5% | 105,296 → 105,832 | 210,583 → 211,655 | 18.4 → 28.5 | 17.8 → 43.8 |
+| Fast decay, moving levels | 126,197 → 126,717 | +0.4% | 126,206 → 126,726 | 252,402 → 253,442 | 32.3 → 45.6 | 217.0 → 312.5 |
+| Algorithm 4, moving levels | 125,609 → 125,745 | +0.1% | 125,848 → 125,984 | 251,224 → 251,496 | 83.7 → 83.1 | 191.2 → 254.2 |
+| Algorithm 7 | 91,111 → 91,263 | +0.2% | 91,120 → 91,272 | 182,231 → 182,535 | 9.7 → 16.8 | 8.7 → 25.6 |
+| Strike every eight blocks | 127,490 → 127,709 | +0.2% | 230,778 → 231,237 | 418,417 → 419,172 | 114.3 → 106.4 | 30.8 → 46.0 |
+| FM Bell | 77,221 → 74,861 | −3.1% | 77,221 → 74,861 | 154,442 → 149,722 | 5.5 → 5.3 | 2.4 → 2.4 |
+| Algorithm 7, decaying | 100,839 → 98,479 | −2.3% | 100,848 → 98,488 | 201,687 → 196,967 | 9.8 → 17.0 | 8.8 → 25.7 |
+| Gate A, release | 102,644 → 98,123 | −4.4% | 129,015 → 139,850 | 233,502 → 241,977 | 10.0 → 19.0 | 9.5 → 27.7 |
+| Gate B, release | 102,644 → 99,397 | −3.2% | 129,015 → 140,178 | 233,502 → 242,305 | 10.0 → 19.1 | 9.5 → 27.6 |
+| Gate both, release | 102,644 → 96,326 | −6.2% | 129,015 → 138,994 | 233,502 → 241,121 | 10.0 → 19.1 | 9.5 → 27.7 |
+
+The three gate rows release eight notes together at sample offset 7 in callback 128. Both versions receive the same note-offs. 0.2.12 triggers both envelopes. The 0.2.13 runs gate A, B or both. Each uses algorithm 7 with both END values at zero, A DEC at 71% and B DEC at 81%. The separate decaying row uses the same controls with both groups triggered, without releasing the keys.
+
+The mixer now applies moving gains without separate gain buffers when both outputs are audible and MIX is steady. With no gate selected, the decaying workload uses 2.3% fewer instructions and FM Bell 3.1% fewer. Held algorithm 7 costs 0.2% more. Before the mixer change the same gated engine used 100,895 instructions per decaying callback. All 186 fingerprints, 33 workload hashes and 62 stereo renders matched across the optimization. All 186 existing fingerprints also matched 0.2.12.
+
+Holding the gates reduces the mean count by 3.2–6.2% against the previous triggered build. A release inside a 32-frame ramp uses the per-frame path until the next boundary. With all eight notes released together the peak increased by 7.7–8.7%, and the worst adjacent pair rose by 3.3–3.8%. The worst run of eight callbacks fell by 0.6–0.8%. Modeled instruction and data misses rose in these gate tests. Unit timing, particularly for the single release block, remains unverified.

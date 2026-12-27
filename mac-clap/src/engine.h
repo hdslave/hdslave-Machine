@@ -492,7 +492,15 @@ private:
         voice.ampStage = Voice::attack;
         voice.amp = 0.0f;
         voice.filterStage = Voice::attack;
-        if (kind == fmTone) voice.e[0] = voice.e[1] = 0.0f, voice.fmStage[0] = voice.fmStage[1] = 0, fmStates[&voice - voices] = {};
+        if (kind == fmTone)
+        {
+            voice.e[0] = voice.e[1] = 0.0f;
+            voice.fmStage[0] = voice.fmStage[1] = 0;
+            auto& state = fmStates[&voice - voices];
+            state = {};
+            // Latch the two modes at the strike, including parameter locks on this frame.
+            state.gates = (v[ParamId::fmAMode] >= 0.5f ? 1 : 0) | (v[ParamId::fmBMode] >= 0.5f ? 2 : 0);
+        }
         if (kind == pulsar) voice.st[0] = 0.0f; // the first pulse at once
         if (kind == pluck) voice.write = 0, voice.st[0] = -1.0f; // its line is filled on its first sub-block
         if (kind == cp) voice.burst = 1, voice.nextBurst = 0, voice.e[1] = 0.0f;
@@ -866,6 +874,9 @@ private:
         fm::State& state = fmStates[&voice - voices];
         fm::Settings set;
         set.algorithm = std::min (7, std::max (0, (int) p.v[0] - 1));
+        // Use the actual amp release, including any deferred note-off.
+        if (state.gates && voice.ampStage == Voice::release)
+            fm::release (state, voice.e, voice.fmStage, slow ? 0 : at);
         const fm::Envelopes shape { fmAtk, fmDec, fmEnd, set.algorithm == 6 };
         set.index = fm::indexTurns * (0.6f + 0.4f * voice.velocity);
         if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);

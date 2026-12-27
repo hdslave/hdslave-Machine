@@ -334,7 +334,9 @@ enum : uint32_t
     // KIT: slot s (0-7) at kitBase + s * kitStride: its machine, Data A-H, level, pan, then Data I, J and K.
     kitBase = 100, kitStride = 16,
     kitMachine = 0, kitData = 1, kitLevel = 9, kitPan = 10, kitDataI = 11, kitDataJ = 12, kitDataK = 13, kitFields = 14,
-    end = kitBase + kitSlots * kitStride,
+    kitEnd = kitBase + kitSlots * kitStride,
+    fmAMode = kitEnd, fmBMode, // 228, 229, appended after all KIT fields
+    end,
 };
 }
 constexpr uint32_t kitId (uint32_t slot, uint32_t field) { return ParamId::kitBase + slot * ParamId::kitStride + field; }
@@ -399,7 +401,7 @@ inline float kitDataDefault (uint32_t slot, uint32_t k)
 
 struct ParamTable
 {
-    Param rows[ParamId::sharedEnd + kitSlots * ParamId::kitFields] {};
+    Param rows[ParamId::sharedEnd + kitSlots * ParamId::kitFields + (ParamId::end - ParamId::kitEnd)] {};
     uint32_t count = 0;
     char kitNames[kitSlots][ParamId::kitFields][24] {};
     char kitModules[kitSlots][8] {};
@@ -459,6 +461,9 @@ struct ParamTable
             add (kitId (s, kitDataJ), name (kitDataJ, "Data J"), nullptr, kitModules[s], 0, 1, kitDataDefault (s, 9), ParamKind::continuous, Text::kitData);
             add (kitId (s, kitDataK), name (kitDataK, "Data K"), nullptr, kitModules[s], 0, 1, kitDataDefault (s, 10), ParamKind::continuous, Text::kitData);
         }
+        static constexpr const char* modes[] = { "TRIG", "GATE" };
+        add (fmAMode, "FM A Mode", "A MODE", "FM Env", 0, 1, 0, ParamKind::choice, Text::choice, modes);
+        add (fmBMode, "FM B Mode", "B MODE", "FM Env", 0, 1, 0, ParamKind::choice, Text::choice, modes);
     }
 };
 inline const ParamTable params {};
@@ -487,7 +492,7 @@ inline float clampParam (const Param& p, float v)
 // A KIT field's slot and field, or false.
 inline bool kitField (uint32_t id, uint32_t& slot, uint32_t& field)
 {
-    if (id < ParamId::kitBase || id >= ParamId::end) return false;
+    if (id < ParamId::kitBase || id >= ParamId::kitEnd) return false;
     slot = (id - ParamId::kitBase) / ParamId::kitStride;
     field = (id - ParamId::kitBase) % ParamId::kitStride;
     return field < ParamId::kitFields;

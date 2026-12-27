@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translate two Digitone patch fields to normalized Machine FM Tone controls.
+"""Translate Digitone ratio, harmonic and optional envelope fields to normalized Machine FM Tone controls.
 
 A steps from https://www.elektronauts.com/t/digitone-question-list-of-ratio-multipliers/50691
 HARM's midpoint is inferred from the 37..89 range in the reference bank.
@@ -19,7 +19,19 @@ def machine_ratios():
     return tuple(float(number.strip().rstrip('f')) for number in body.split(','))
 
 
-def controls(a_index, harm):
+def envelope_modes(a_trig=None, b_trig=None):
+    """Digitone ATRG/BTRG off means gated. Omit missing fields for old patches."""
+    modes = {}
+    for param, trig in ((228, a_trig), (229, b_trig)):
+        if trig is None:
+            continue
+        if trig not in (0, 1):
+            raise ValueError('Operator trigger must be 0 or 1')
+        modes[param] = 1 - int(trig)
+    return modes
+
+
+def controls(a_index, harm, a_trig=None, b_trig=None):
     if not 0 <= a_index < len(A_RATIOS) or a_index != int(a_index):
         raise ValueError('A index must be an integer between 0 and 35')
     if not 37 <= harm <= 89:
@@ -28,15 +40,18 @@ def controls(a_index, harm):
     table = machine_ratios()
     if ratio not in table:
         raise ValueError(f'Machine has no exact {ratio:g}x A ratio')
-    return {3: table.index(ratio) / (len(table) - 1), 5: 0.5 + (harm - 63) / 52}
+    return {3: table.index(ratio) / (len(table) - 1), 5: 0.5 + (harm - 63) / 52,
+            **envelope_modes(a_trig, b_trig)}
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('a_index', type=int, help='zero-based operator A step')
     parser.add_argument('harm', type=float, help='HARM word divided by 256')
+    parser.add_argument('--a-trig', type=int, choices=(0, 1), help='ATRG (0 for gate, 1 for trigger)')
+    parser.add_argument('--b-trig', type=int, choices=(0, 1), help='BTRG (0 for gate, 1 for trigger)')
     args = parser.parse_args()
     try:
-        print(json.dumps(controls(args.a_index, args.harm)))
+        print(json.dumps(controls(args.a_index, args.harm, args.a_trig, args.b_trig)))
     except ValueError as error:
         parser.error(str(error))

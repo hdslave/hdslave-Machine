@@ -50,11 +50,10 @@ inline F halfTurns (U a) { return vcvtq_n_f32_s32 (vreinterpretq_s32_u32 (a), 31
 inline U phase (F a) { return vreinterpretq_u32_s32 (vshlq_n_s32 (vcvtq_s32_f32 (a), 8)); } // from turns * 2^24
 template <int bits> U shift (U a) { return vshrq_n_u32 (a, bits); }
 template <int bits> F fraction (U a) { return vcvtq_n_f32_u32 (vandq_u32 (a, vdupq_n_u32 ((1u << bits) - 1)), bits); }
-inline void twice (float* p, F a)
+inline void duplicate (F a, F& lo, F& hi)
 {
     const float32x4x2_t b = vzipq_f32 (a, a);
-    vst1q_f32 (p, b.val[0]);
-    vst1q_f32 (p + 4, b.val[1]);
+    lo = b.val[0], hi = b.val[1];
 }
 inline void split (const float* p, F& even, F& odd)
 {
@@ -96,7 +95,11 @@ template <int bits> F fraction (U a)
 {
     return each<F> ([&] (int k) { return (float) (a.v[k] & ((1u << bits) - 1)) * (1.0f / (float) (1u << bits)); });
 }
-inline void twice (float* p, F a) { for (int k = 0; k < 8; ++k) p[k] = a.v[k / 2]; }
+inline void duplicate (F a, F& lo, F& hi)
+{
+    lo = each<F> ([&] (int k) { return a.v[k / 2]; });
+    hi = each<F> ([&] (int k) { return a.v[2 + k / 2]; });
+}
 inline void split (const float* p, F& even, F& odd) { for (int k = 0; k < 4; ++k) even.v[k] = p[2 * k], odd.v[k] = p[2 * k + 1]; }
 template <int j> F onward (F a, F b) { return each<F> ([&] (int k) { return k + j < 4 ? a.v[k + j] : b.v[k + j - 4]; }); }
 inline void pairs (const float* table, const uint32_t* index, F& at, F& next)
@@ -104,6 +107,13 @@ inline void pairs (const float* table, const uint32_t* index, F& at, F& next)
     for (int k = 0; k < 4; ++k) at.v[k] = table[index[k]], next.v[k] = table[index[k] + 1];
 }
 #endif
+inline void twice (float* p, F a)
+{
+    F lo, hi;
+    duplicate (a, lo, hi);
+    store (p, lo);
+    store (p + 4, hi);
+}
 } // namespace simd
 
 // --- The algorithms ------------------------------------------------------------------------------------------------
@@ -316,7 +326,7 @@ inline Response response (float level)
 struct State
 {
     Response level[3], previous[3]; // A, B1 and B2
-    uint8_t outputs = 0, active = 0;
+    uint8_t outputs = 0, active = 0, gates = 0; // gate bits 0 and 1 hold A and B respectively
     Ramp env[2], depth[3];          // the envelopes, and the levels through them, while `ramps`
     Ramp mix[2];                    // X and Y
     Ramp push, makeup;              // DRIVE's gains, into it and out
@@ -536,6 +546,26 @@ inline void drive (State& s, bool on, float push, float makeup, bool fresh)
     s.driving = on;
 }
 
+// Note-off can cut a 32-frame ramp. Recover the levels at that frame
+// before switching to the per-frame path for the remainder of the step.
+inline void release (State& s, float* env, uint8_t* stage, uint32_t at)
+{
+    if (at && s.ramps)
+    {
+        const float t = (float) at / most;
+        for (int k = 0; k < 2; ++k)
+            env[k] = s.env[k].from + (s.env[k].to - s.env[k].from) * t;
+        s.ramps = false;
+        for (int k = 0; k < 3; ++k)
+            if (s.previous[k].linear || s.level[k].linear) s.active |= (uint8_t) (1u << (k + 1));
+    }
+    // An early release leaves attack at its current level. The other
+    // operator may still be attacking or decaying independently.
+    for (int k = 0; k < 2; ++k)
+        if ((s.gates >> k) & 1) stage[k] = 1;
+    s.gates = 0;
+}
+
 // The levels and envelopes at the start and end of a sub-block. Keep the mix and
 // audible modulators across host splits, including a strike partway through the block.
 inline void begin (State& s, const Envelopes& shape, float x, float y, float* env, uint8_t* stage, bool fresh)
@@ -555,8 +585,9 @@ inline void begin (State& s, const Envelopes& shape, float x, float y, float* en
     s.ramps = true;
     for (int k = 0; k < 2; ++k)
     {
-        if (stage[k] == 0 && shape.attack[k] >= 1.0f && shape.end[k] == 1.0f) env[k] = 1.0f, stage[k] = 1;
-        if (stage[k] != 0 && env[k] == shape.end[k])
+        const bool held = (s.gates >> k) & 1;
+        if (stage[k] == 0 && shape.attack[k] >= 1.0f && (held || shape.end[k] == 1.0f)) env[k] = 1.0f, stage[k] = 1;
+        if (stage[k] != 0 && (held || env[k] == shape.end[k]))
         {
             s.env[k] = { env[k], env[k] };
             continue;
@@ -628,6 +659,12 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             }
             // A settled envelope stays at the same float, even if its partner
             // is moving fast enough to require the per-frame path.
+            if ((s.gates >> k) & 1)
+            {
+                env[k] = e;
+                for (; i < frames; ++i) level[k][i] = e;
+                continue;
+            }
             if (i == 0 && end + (e - end) * shape.fall (k, e) == e)
             {
                 for (; i < frames; i += 4) store (level[k] + i, all (e));
@@ -755,10 +792,18 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             for (uint32_t i = 0; i < count; i += 4) combine (i, all (ga.to), all (gb.to));
         else
         {
-            alignas (16) float left[fast], right[fast];
-            travel (left, ga, nullptr);
-            travel (right, gb, nullptr);
-            for (uint32_t i = 0; i < count; i += 4) combine (i, load (left + i), load (right + i));
+            // Keep both changing gains in registers through the mix.
+            const F da = all ((ga.to - ga.from) * (1.0f / most)), db = all ((gb.to - gb.from) * (1.0f / most));
+            F t = first;
+            for (uint32_t i = 0; i < count; i += 8)
+            {
+                F l0, l1, r0, r1;
+                duplicate (mulAdd (all (ga.from), da, t), l0, l1);
+                duplicate (mulAdd (all (gb.from), db, t), r0, r1);
+                combine (i, l0, r0);
+                combine (i + 4, l1, r1);
+                t = add (t, four);
+            }
         }
     }
     else

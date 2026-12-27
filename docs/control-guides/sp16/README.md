@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.12-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.13-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -40,6 +40,8 @@ On **FM Tone**, tap the **Algorithm** value. Read each diagram from top to botto
 ![Eight FM algorithms and their output paths](algorithms.png)
 
 Try **1** to hear two modulation paths meet at C, then **8** to hear operators side by side. **Mix** moves between the two outputs. **FM ENV** shapes A on bank 1 and B1 and B2 together on bank 2.
+
+On **FM ENV**, knob 5 now sets **A mode** or **B mode** for the next V2 note. You can also tap the two selectors at the bottom. Knob 6 keeps **Mix**. **Feedback** is still on **VOICE**. In **TRIG**, decay starts when attack finishes. In **GATE**, hold the key to sustain the layer, then let go to hear it decay toward End. A pedal can extend the hold. Try algorithm 7 with A gated, B triggered, A End low and a long amp release. V1 ignores the modes.
 
 | Control | What it does |
 | --- | --- |

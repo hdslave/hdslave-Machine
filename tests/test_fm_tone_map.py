@@ -1,10 +1,10 @@
-"""Offline ratio and HARM conversion checks. Run with python3 tests/test_fm_tone_map.py."""
+"""Offline ratio, HARM and gate conversion checks. Run with python3 tests/test_fm_tone_map.py."""
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from fm_tone_map import controls, machine_ratios
+from fm_tone_map import controls, envelope_modes, machine_ratios
 
 
 class FmToneMap(unittest.TestCase):
@@ -26,6 +26,20 @@ class FmToneMap(unittest.TestCase):
         self.assertEqual(controls(23, 63), {3: 13 / 22, 5: 0.5})
         for harm in (37, 62, 63 + 2 / 256, 64, 89):
             self.assertAlmostEqual(controls(9, harm)[5], (harm - 37) / 52)
+
+    def test_operator_modes(self):
+        self.assertEqual(envelope_modes(), {})
+        self.assertEqual(envelope_modes(0), {228: 1})
+        self.assertEqual(envelope_modes(b_trig=1), {229: 0})
+        for a in (0, 1):
+            for b in (0, 1):
+                self.assertEqual(controls(11, 63, a, b),
+                                 {3: 8 / 22, 5: 0.5, 228: 1 - a, 229: 1 - b})
+        for x in (-1, 0.5, 2):
+            with self.assertRaises(ValueError):
+                envelope_modes(x, 1)
+            with self.assertRaises(ValueError):
+                envelope_modes(0, x)
 
     def test_invalid_values(self):
         for index, harm in ((-1, 63), (9.5, 63), (36, 63), (0, 36), (0, 90), (0, float('nan'))):

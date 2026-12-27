@@ -16,7 +16,7 @@ enum class Role : uint8_t {
     FilterFreq, FilterReso, FilterType, FilterEnv, FilterAttack, FilterDecay,
     AmpAttack, AmpHold, AmpDecay, AmpRelease, AmpDrive, Volume,
     LfoSpeed, LfoDepth, LfoWave, LfoDest,
-    FmAttack, FmDecay, FmEnd, FmLevel,
+    FmAttack, FmDecay, FmEnd, FmLevel, FmMode,
 };
 
 struct Row {           // one parameter, as the list shows it

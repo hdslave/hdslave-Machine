@@ -82,9 +82,10 @@ int main (int argc, char** argv)
     {
         assert (remote->get (p, i, &bank) && bank.page_id == i);
         for (int k = 0; k < 6; ++k) assert (paramIndex (bank.param_ids[k]) >= 0), ids.insert (bank.param_ids[k]);
+        if (i == 2 || i == 3) assert (bank.param_ids[4] == ParamId::fmAMode + i - 2);
         assert (bank.param_ids[6] == CLAP_INVALID_ID && bank.param_ids[7] == CLAP_INVALID_ID);
     }
-    assert (ids.size() == 148 && !remote->get (p, remote->count (p), &bank));
+    assert (ids.size() == 150 && !remote->get (p, remote->count (p), &bank));
     const clap_output_events out {nullptr, accept};
     const clap_input_events empty {nullptr, [] (const clap_input_events*) { return 0u; },
                                     [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return nullptr; }};
@@ -503,6 +504,25 @@ int main (int argc, char** argv)
     tap (26, 42);
     flush();
     assert (value (ParamId::machine) == fmTone);
+    // Both operator modes on the last FM ENV row, here at half scale.
+    frame();
+    tap (192, 10);
+    frame();
+    for (int k = 0; k < 2; ++k)
+    {
+        tap (220 + k * 136, 130);
+        frame();
+        tap (300, 70);
+        flush();
+        assert (value (ParamId::fmAMode + k) == 1.0);
+        frame();
+    }
+    s->on_close (p);
+    s->on_open (p, 780, 285);
+    image.width = 780;
+    image.height = 285;
+    frame ("fm-gates");
+    tap (280, 20);
     s->on_close (p);
     v1->on_open (p);
     char name[24] {};
@@ -513,5 +533,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 148 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 150 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

@@ -62,6 +62,8 @@ Check levels on saved V2 patches that use 7. **FM Bell** now loads with **VOLUME
 
 **FM envelopes and shared voice controls**
 
+Since 0.2.13 scroll past **B Level** for **A Mode** and **B Mode**. Select A Mode to put both controls on K1 and K2. The pictures and knob labels below show the earlier layout. The modes apply at the next V2 note. **TRIG** starts decay immediately after attack. **GATE** sustains until key release or pedal up. B1 and B2 share B Mode. Use a long amp release to hear the change. V1 ignores both modes.
+
 | Control | What it does |
 | --- | --- |
 | How to use it | FM Tone has dedicated A and B modulator envelopes. Filter, amplifier and LFO settings shape the voice after its engine. |

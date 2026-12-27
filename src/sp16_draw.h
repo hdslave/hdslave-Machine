@@ -45,6 +45,7 @@ const char* controlName (int voice, const Row& row)
     };
     static_assert (std::size (common) == ParamId::lfoDest - ParamId::fmAAttack + 1);
     if (!std::strcmp (row.name, "RATIO B")) return "Ratio B"; // the first engine's one ratio for both
+    if (row.role == Role::FmMode) return row.data ? "B mode" : "A mode";
     if (row.role == Role::Data)
         if (auto name = dataName (voice, row.data)) return name;
     if (row.id >= ParamId::fmAAttack && row.id <= ParamId::lfoDest) return common[row.id - ParamId::fmAAttack];

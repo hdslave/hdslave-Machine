@@ -16,7 +16,7 @@ namespace {
 struct Patch {
     bool infiniteDecay = false;
     float data[10]{};
-    float env[2][4]{};
+    float env[2][5]{};
     float controls[int(Role::LfoDest) + 1]{};
     explicit Patch(const Model &model) {
         for (int i = 0; i < count(model); ++i) {
@@ -25,7 +25,7 @@ struct Patch {
                 infiniteDecay = std::strncmp(p.text, "INF", sizeof p.text) == 0;
             if (p.role == Role::Data && p.data < 10)
                 data[p.data] = unit(p.value);
-            else if (p.role >= Role::FmAttack && p.role <= Role::FmLevel && p.data < 2)
+            else if (p.role >= Role::FmAttack && p.role <= Role::FmMode && p.data < 2)
                 env[p.data][int(p.role) - int(Role::FmAttack)] = unit(p.value);
             else if (int(p.role) <= int(Role::LfoDest))
                 controls[int(p.role)] = unit(p.value);
@@ -302,10 +302,15 @@ void context(Raster &r, const Model &m, Group group) {
             Ink ink = op ? orchid : cyan;
             r.text(6, y - 20, op ? "B" : "A", ink);
             r.box(19, y, 91, 1, rule);
-            int attack = 21 + position(v[0], 38), decay = attack + 2 + position(v[1], 38);
+            const bool gate = v[4] >= .5f && p.data[9] >= .5f;
+            const int span = gate ? 29 : 38;
+            const int attack = 21 + position(v[0], span), hold = attack + (gate ? 18 : 0);
+            const int decay = hold + 2 + position(v[1], span);
             int peak = y - position(v[3], 27), sustain = y - position(v[3] * v[2], 27);
             r.line(19, y, attack, peak, ink);
-            r.line(attack, peak, decay, sustain, ink);
+            if (gate)
+                r.line(attack, peak, hold, peak, ink);
+            r.line(hold, peak, decay, sustain, ink);
             r.line(decay, sustain, 110, sustain, ink);
             r.box(attack - 1, peak - 1, 3, 3, paper);
         }

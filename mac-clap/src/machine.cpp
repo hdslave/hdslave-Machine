@@ -480,6 +480,12 @@ void fillModel (Plugin& p)
         addData (p, kind, -1, ui::Group::Machine, kind);
     if (kind == fmTone)
     {
+        // The desktop envelope tile has eight rows. Keep both modes on Voice B.
+        for (uint32_t k = 0; k < 2; ++k)
+        {
+            const Param& mode = paramAt ((uint32_t) paramIndex (fmAMode + k));
+            addRow (p, mode.id, ui::Group::Machine, ui::Role::FmMode, (uint8_t) k, mode.screen, 2, false, mode.def, kind, bd);
+        }
         const ui::Role roles[4] = { ui::Role::FmAttack, ui::Role::FmDecay, ui::Role::FmEnd, ui::Role::FmLevel };
         for (uint32_t k = 0; k < 8; ++k)
         {
