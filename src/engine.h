@@ -1052,7 +1052,6 @@ private:
             }
             fmLevels[0] = v[fmALevel];
             fm::levelsB (v[fmBLevel], fmLevels[1], fmLevels[2]);
-            for (auto& level : fmLevels) level *= level;
         }
         cutoffOct = cutoffBase + (dest == 1 ? 4.0f * l : 0.0f);
         volumeNow = volumeBase * lfoAmp;
@@ -1363,6 +1362,7 @@ private:
             const float key[] { hz, p.v[1], p.v[2], p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
                                 fmLevels[0], fmLevels[1], fmLevels[2] };
             const float a = voice.fmStage[0] == 0 ? 1.0f : voice.e[0], b = voice.fmStage[1] == 0 ? 1.0f : voice.e[1];
+            for (int k = 0; k < 3; ++k) state.previous[k] = state.level[k];
             if (! fm::tuned (state, key, a, b))
             {
                 std::memcpy (state.tuning, key, sizeof (key));
@@ -1375,13 +1375,17 @@ private:
                 const float busyC = p.v[4] < 0.0f ? harmBusy : 1.0f, busyA = p.v[4] > 0.0f ? harmBusy : 1.0f;
                 const float busy[] { busyC, busyA, busyA, 1.0f };
                 float depth[3], keep[3];
-                for (int k = 0; k < 3; ++k) depth[k] = fmLevels[k] * set.index * 2.0f * dsp::pi * state.bound[k > 0];
+                for (int k = 0; k < 3; ++k)
+                {
+                    state.level[k] = fm::response (fmLevels[k]);
+                    depth[k] = state.level[k].at (state.bound[k > 0]) * set.index * 2.0f * dsp::pi;
+                }
                 state.unrestricted = fm::contain (fm::algorithms[set.algorithm], hzs, busy, feedTurns * 2.0f * dsp::pi,
                                                   depth, fm::fastest * rate, keep);
-                for (int k = 0; k < 3; ++k) state.depthAtFull[k] = fmLevels[k] * set.index * fm::phaseUnit * keep[k];
+                for (int k = 0; k < 3; ++k) state.level[k].scale (set.index * fm::phaseUnit * keep[k]);
             }
             fm::drive (state, driving, driveGain, driveMakeup, voice.fresh);
-            fm::begin (state, shape, state.depthAtFull, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
+            fm::begin (state, shape, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
         }
         for (int k = 0; k < 4; ++k) set.inc[k] = voice.fmInc[k];
         const float harm = p.v[4];

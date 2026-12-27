@@ -127,7 +127,11 @@ struct Algorithm
                 if (mask >> k & 1) mask |= mods[k];
         return mask;
     }
-    uint8_t live[2] { sources (0), sources (1) };
+    struct Path { uint8_t live, direct, shaped; };
+    Path paths[4] {
+        {}, { sources (0), direct[0], shaped[0] }, { sources (1), direct[1], shaped[1] },
+        { (uint8_t) (sources (0) | sources (1)), (uint8_t) (direct[0] | direct[1]), (uint8_t) (shaped[0] | shaped[1]) }
+    };
 };
 inline constexpr Algorithm algorithms[8] = {
     { { bit (A) | bit (B1), 0, bit (B2), 0 }, { bit (C), bit (B1) }, { 0, 0 }, A, false },           // 1: A > C, B2 > B1 > C
@@ -207,11 +211,17 @@ constexpr float outLevel = 0.4f;       // peaks as the first engine's
 inline float feedbackTurns (float x)
 {
     const float rise = std::min (x * (1.0f / 0.33f), 1.0f), cube = x * x * x;
-    return 0.2f * rise * rise * (3.0f - 2.0f * rise) + 1.55f * cube * cube * x;
+    // More edge midway from saw to noise. Leave both ends of that transition alone.
+    const float d = 4.0f * (x - 0.5f), middle = std::max (0.0f, 1.0f - d * d);
+    return 0.2f * rise * rise * (3.0f - 2.0f * rise) + 0.07f * middle * middle + 1.55f * cube * cube * x;
 }
 
 // DETUNE: how far A's ratio moves up and B2's down. Slight up to the middle, then steeper.
-inline float detuneRatio (float x) { return 0.008f * x + 0.09f * x * x * x * x * x; }
+inline float detuneRatio (float x)
+{
+    const float cube = x * x * x;
+    return x * (0.001f + 0.097f * cube * cube);
+}
 // B LEV sets both Bs: B1 rises alone, hands over to B2, and comes back beside it.
 inline void levelsB (float x, float& b1, float& b2)
 {
@@ -282,9 +292,25 @@ struct Ramp
     bool still() const { return from == 0.0f && to == 0.0f; }
     bool steady() const { return from == to; }
 };
+// Bend the product of level and envelope. The linear part keeps quiet notes moving,
+// the fourth power brings the upper partials in late. Factor out the knob once per
+// tuning change so fast envelopes need only multiplies and adds.
+struct Response
+{
+    float linear = 0.0f, fourth = 0.0f;
+    float at (float e) const { return e * (linear + fourth * (e * e * e)); }
+    void scale (float gain) { linear *= gain, fourth *= gain; }
+};
+inline Response response (float level)
+{
+    const float square = level * level;
+    return { 0.1f * level, 0.9f * square * square };
+}
+
 struct State
 {
-    Ramp level[3];                  // A's, B1's and B2's, as phase
+    Response level[3], previous[3]; // A, B1 and B2, in phase units
+    uint8_t outputs = 0, active = 0;
     Ramp env[2], depth[3];          // the envelopes, and the levels through them, while `ramps`
     Ramp mix[2];                    // X and Y
     Ramp push, makeup;              // DRIVE's gains, into it and out
@@ -294,7 +320,7 @@ struct State
     float x1 = 0.0f, y1 = 0.0f;     // the offset filter's
     float loop[4] {};               // the last outputs of the operator FDBK feeds
     // Per voice. Velocity and sample rate stay fixed until the next strike.
-    float tuning[12] {}, bound[2] {}, depthAtFull[3] {};
+    float tuning[12] {}, bound[2] {};
     bool unrestricted = false;
 };
 
@@ -487,23 +513,32 @@ inline void drive (State& s, bool on, float push, float makeup, bool fresh)
     s.driving = on;
 }
 
-// The levels and envelopes at the start of a sub-block, and where they go by its end. `levels`: A's, B1's and B2's as
-// phase; `x` and `y`: MIX's gains. `fresh`: the voice starts here, maybe part of the way in.
-inline void begin (State& s, const Envelopes& shape, const float* levels, float x, float y, float* env, const uint8_t* stage, bool fresh)
+// The levels and envelopes at the start and end of a sub-block. Keep the mix and
+// audible modulators across host splits, including a strike partway through the block.
+inline void begin (State& s, const Envelopes& shape, float x, float y, float* env, uint8_t* stage, bool fresh)
 {
     constexpr float whole = (float) most, slowest = 0.8f, nothing = 1e-5f * phaseUnit;
     if (fresh)
     {
-        for (int k = 0; k < 3; ++k) s.level[k].to = levels[k];
+        for (int k = 0; k < 3; ++k) s.previous[k] = s.level[k];
         s.mix[0].to = x, s.mix[1].to = y;
     }
-    for (int k = 0; k < 3; ++k) s.level[k].next (levels[k]);
     s.mix[0].next (x), s.mix[1].next (y);
+    s.outputs = (s.mix[0].still() ? 0 : 1) | (s.mix[1].still() ? 0 : 2);
+    s.active = 0;
     // An envelope that keeps most of its height across the sub-block goes there in a straight line. A faster one, or one
     // that turns in it or starts in it, is worked out a frame at a time.
-    s.ramps = ! fresh;
+    const bool continued = s.ramps;
+    s.ramps = true;
     for (int k = 0; k < 2; ++k)
     {
+        if (stage[k] == 0 && shape.attack[k] >= 1.0f && shape.end[k] == 1.0f) env[k] = 1.0f, stage[k] = 1;
+        if (stage[k] != 0 && env[k] == shape.end[k])
+        {
+            s.env[k] = { env[k], env[k] };
+            continue;
+        }
+        if (fresh) s.ramps = false;
         float keeps = shape.decay[k];
         for (int twice = 0; twice < 5; ++twice) keeps *= keeps; // across 32
         const float to = stage[k] == 0 ? env[k] + whole * shape.attack[k] : shape.end[k] + (env[k] - shape.end[k]) * keeps;
@@ -511,15 +546,21 @@ inline void begin (State& s, const Envelopes& shape, const float* levels, float 
         s.env[k] = { env[k], to };
     }
     if (s.ramps)
-    {
         for (int k = 0; k < 2; ++k) env[k] = s.env[k].to;
-        for (int k = 0; k < 3; ++k)
+    for (int k = 0; k < 3; ++k)
+    {
+        if (s.ramps)
         {
             const Ramp& e = s.env[k > 0];
-            s.depth[k] = { s.level[k].from * e.from, s.level[k].to * e.to };
-            if (s.depth[k].from < nothing) s.depth[k].from = 0.0f; // 90 dB down: gone, and the operator rests
-            if (s.depth[k].to < nothing) s.depth[k].to = 0.0f;
+            Ramp& d = s.depth[k];
+            d.from = continued ? d.to : s.previous[k].at (e.from);
+            d.to = s.level[k].at (e.to);
+            if (d.from < nothing) d.from = 0.0f;
+            if (d.to < nothing) d.to = 0.0f;
+            if (d.still()) continue;
         }
+        else if (s.previous[k].linear == 0.0f && s.level[k].linear == 0.0f) continue;
+        s.active |= (uint8_t) (1u << (k + 1));
     }
 }
 
@@ -529,7 +570,9 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
                     float* out, uint32_t n, uint32_t at, float offsetCoef)
 {
     using namespace simd;
+    // A new note may refresh ALGO between two frames of this voice's sub-block.
     const Algorithm& route = algorithms[set.algorithm];
+    const Algorithm::Path& path = route.paths[s.outputs];
     const uint32_t frames = (n + 3) & ~3u, count = 2 * frames; // rounded up; what lies past the end is dropped
     const bool exact = ! s.ramps;
     const F four = all (4.0f);
@@ -564,23 +607,28 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             env[k] = e;
             for (; i < frames; ++i) level[k][i] = e;
         }
-    auto rests = [&] (int which) { return exact ? s.level[which].still() : s.depth[which].still(); };
-
-    // Which operators this sub-block can be heard from: the ones in X or Y, and what reaches those.
-    uint8_t live = 0, shaped = 0, direct = 0;
-    for (int side = 0; side < 2; ++side)
-        if (! s.mix[side].still())
-        {
-            live |= route.live[side];
-            shaped |= route.shaped[side];
-            direct |= route.direct[side];
-        }
     for (int k = 0; k < 3; ++k)
-        if (live >> (k + 1) & 1)
+    {
+        const uint8_t op = (uint8_t) (1u << (k + 1));
+        if (!(path.live & s.active & op)) continue;
+        if (! exact)
         {
-            if (exact) travel (depth[k], s.level[k], level[k > 0]);
-            else if (shaped >> (k + 1) & 1) travel (depth[k], s.depth[k], nullptr);
+            if (path.shaped & op) travel (depth[k], s.depth[k], nullptr);
+            continue;
         }
+        // Smooth changes in knob level and high-note limiting while the envelope moves.
+        const Response& a = s.previous[k];
+        const Response& b = s.level[k];
+        const F dl = all ((b.linear - a.linear) * (1.0f / most)), dq = all ((b.fourth - a.fourth) * (1.0f / most));
+        F t = first;
+        for (uint32_t i = 0; i < frames; i += 4)
+        {
+            const F e = load (level[k > 0] + i);
+            const F l = mulAdd (all (a.linear), dl, t), q = mulAdd (all (a.fourth), dq, t);
+            twice (depth[k] + 2 * i, mul (e, mulAdd (l, q, mul (mul (e, e), e))));
+            t = add (t, four);
+        }
+    }
 
     alignas (16) float wave[4][fast];
     static constexpr Op orders[2][4] = { { B2, B1, A, C }, { A, B2, B1, C } };
@@ -590,12 +638,12 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         phases[op] += inc * 2 * n;
         const uint8_t to = (uint8_t) (1u << op);
         // One that rests is heard from no more, unless it is heard itself.
-        if (!(direct & to) && (!(live & to) || op == C || rests (op - 1))) continue;
+        if (! ((path.direct | (path.live & s.active)) & to)) continue;
         Source by[3];
         int sources = 0;
         Depths depths = exact ? exactly : steady;
         for (int k = A; k <= B2; ++k)
-            if (route.mods[op] >> k & 1 && ! rests (k - 1))
+            if ((route.mods[op] & s.active) >> k & 1)
             {
                 const Ramp& d = s.depth[k - 1];
                 by[sources++] = { wave[k], depth[k - 1], all (d.from), all ((d.to - d.from) * (0.5f / (float) most)) };
@@ -674,7 +722,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             const float* x = wave[k];
             if (moving >> k & 1)
                 for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (load (sum + i), mul (load (x + i), share), load (gain + i)));
-            else if (route.shaped[side] >> k & 1 && ! rests (k - 1))
+            else if ((route.shaped[side] & s.active) >> k & 1)
                 for (uint32_t i = 0; i < count; i += 4)
                     store (sum + i, mulAdd (load (sum + i), mul (mul (load (x + i), toLevel), load (depth[k - 1] + i)), load (gain + i)));
         }

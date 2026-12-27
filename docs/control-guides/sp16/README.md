@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.8-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.9-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -49,7 +49,7 @@ Try **1** to hear two modulation paths meet at C, then **8** to hear operators s
 | Feedback | Turns the looped operator into a saw around 40, and into noise from about 80. |
 | Engine | **V2** is the current sound. **V1** is FM Tone as it was up to 0.2.4. Changing Engine affects the next note. |
 
-Projects made with an older version open on **V1** and sound as they did. Set **Engine** to **V2** to hear them on the new one.
+Projects without an engine marker open on **V1**. Saved **V2** sounds use the new response in 0.2.9. For a brighter decay, raise **A End** a little. Turn **Detune** up gradually for faster beating. To soften the buzz around the middle of **Feedback**, turn it down.
 
 ### Choose a drum's engine
 
@@ -129,7 +129,7 @@ On **MIX**, drag a vertical fader for level or the horizontal slider below it fo
 
 ## Leave room for peaks
 
-Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output at velocity 127. The Kit Chrome figure is from an offline render, the others from the DriftOS host test.
+Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output at velocity 127. The FM Keys and Kit Chrome figures come from offline renders. The others come from the DriftOS host test. FM Keys in 0.2.9 peaked at +0.4 dBFS at its preset volume and −0.6 dBFS at the setting below.
 
 | Preset | Played together | VOLUME |
 | --- | --- | ---: |

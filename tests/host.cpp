@@ -771,6 +771,19 @@ void fmEngines()
         }
         return a;
     };
+    // A at four times C, with either half level or half envelope. Both give a phase
+    // index of 1.0014 radians at full velocity. The upper sideband at 5 x C should
+    // have amplitude J1(index) / J0(index) relative to C, on both envelope paths.
+    for (const bool fast : { false, true })
+    {
+        Instance m;
+        m.setup (pureSine);
+        m.setup ({ { "Data B", 3.0 / 22.0 }, { "Data C", 10.0 / 22.0 }, { "FM A Attack", 0.0 },
+                   { "FM A Level", fast ? 1.0 : 0.5 }, { "FM A End", fast ? 0.5 : 1.0 }, { "FM A Decay", fast ? 0.0 : 0.8 } });
+        m.render (0.5, { { 0, At::on, 69, 1.0 } }, l, r);
+        const auto a = bins (l, 12000);
+        CHECK (a[11] > 0.01 && std::fabs (a[55] / a[11] - 0.576) < 0.01);
+    }
     // HARM: C bent into its first eight harmonics, each 1/k, and no more; at +, A and B1 are and C is not.
     {
         Instance m;
@@ -841,6 +854,19 @@ void fmEngines()
             for (size_t i = at; i < at + 4800; ++i) mean += l[i] / 4800.0;
             CHECK (std::fabs (mean) < 0.06);
         }
+    }
+    // Strike a second key on an ALGO change between grid points. Y switches
+    // from B1 to A for both voices even if the host splits the next frame.
+    {
+        const std::vector<At> change { { 0, At::on, 48, 1.0 }, { 1003, At::param, 0, 3.0 / 7.0, "Data A" }, { 1003, At::on, 55, 0.8 } };
+        auto play = [&] (uint32_t block, std::vector<float>& left, std::vector<float>& right) {
+            Instance m;
+            m.setup ({ { "Data A", 0.0 }, { "Data H", 1.0 }, { "FM A Level", 0.0 }, { "FM B Level", 0.7 } });
+            m.render (0.06, change, left, right, block);
+        };
+        play (4096, l, r);
+        play (1, l2, r2);
+        CHECK (finite (l) && peak (l, 1003) > 0.01 && l == l2 && r == r2);
     }
     // Every algorithm at any block size, its Data, ENGINE and HARM moving under held notes.
     for (int a = 0; a < 8; ++a)
@@ -1841,20 +1867,27 @@ void hostCopies()
     Events e;
     e.list.push_back ({});
     e.list.back().note = { { sizeof (clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_CHOKE, 0 }, -1, 0, 0, 60, 0.0 };
-    std::vector<float> l2 (4800, 0.0f), r2 (4800, 0.0f);
+    std::vector<float> l2 (3840, 0.0f), r2 (3840, 0.0f);
     float* outs[2] = { l2.data(), r2.data() };
     clap_audio_buffer buffer {};
     buffer.data32 = outs;
     buffer.channel_count = 2;
     clap_process p {};
-    p.frames_count = 4800;
+    p.frames_count = 3840;
     p.audio_outputs = &buffer;
     p.audio_outputs_count = 1;
     p.in_events = &e.in;
     OutEvents ignored;
     p.out_events = &ignored.out;
-    fm.plugin->process (fm.plugin, &p);
-    CHECK (std::fabs (frequency (l2, 1200, 4800, 48000) - 392.0) < 4.0); // 60 choked, 67 (G4) sounding
+    CHECK (fm.plugin->process (fm.plugin, &p) != CLAP_PROCESS_ERROR);
+    // Compare the surviving G4 with one played alone. Modulation can add
+    // zero crossings even while the fundamental stays at 392 Hz.
+    Instance solo;
+    solo.render (0.3, { { 0, At::on, 67, 1.0 } }, l, r);
+    solo.render (0.08, {}, l, r, 3840);
+    CHECK (peak (l) > 0.01);
+    CHECK (std::equal (l2.begin() + 1200, l2.end(), l.begin() + 1200));
+    CHECK (std::equal (r2.begin() + 1200, r2.end(), r.begin() + 1200));
 }
 
 // 0.2.1: the values Machine sets itself (a new machine's Data reset, a Data value told back after one) survive a host

@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.8](#voice-fixes-and-fm-routing-028) for the latest voice changes and FM benchmarks.
+See [0.2.9](#fm-tone-v2-response-029) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -192,3 +192,32 @@ The QEMU plug-in counts guest instructions between markers around the process ca
 | 0.2.1-sp16.4 | `eac28cfed9d5fa958af78fefbccccde18d952ea68d4a91f5ffdfeec0d4bf4e59` |
 | 0.2.1-sp16.5 | `ca4e5fe888da1a7c62bf76697283e278d673db21896304114041fcee5168b218` |
 | 0.2.1-sp16.7 | `bc333037c0a2078eabf581e1afb75ecad3567c2fd5744c7cf4d713af2df96877` |
+
+## FM TONE V2 response (0.2.9)
+
+Compared `73513c3` (0.2.8-sp16.1, SHA-256 `d4624d0b20ec287eda717da40e17bfd0297ce7857d3e46457d7a45678e1cc150`) with 0.2.9-sp16.1 (`e2d66a21227e630918409462ba29a645ac67c762324b89ee12991f6f3c03d3f9`). Cortex-A9 QEMU counted 64-frame callbacks at 44.1 kHz. Each pair goes from 0.2.8 to 0.2.9. The peak pair is the largest sum of any two consecutive callbacks in blocks 48–192. Both stack layouts gave identical instruction counts and audio within a build. L1 data and instruction misses are modeled means across both layouts.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1D misses | L1I misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 61,219 → 61,939 | +1.2% | 61,219 → 61,939 | 122,438 → 123,878 | 4.2 → 2.3 | 2.1 → 12.2 |
+| FM Keys triad | 30,135 → 29,849 | −0.9% | 31,472 → 31,604 | 62,944 → 63,208 | 3.7 → 1.8 | 2.3 → 12.3 |
+| Eight busy voices | 97,657 → 96,949 | −0.7% | 97,666 → 96,958 | 195,323 → 193,907 | 35.8 → 19.3 | 2.8 → 12.8 |
+| Replace eight | 99,613 → 98,851 | −0.8% | 226,101 → 218,677 | 426,158 → 417,322 | 67.7 → 66.7 | 4.6 → 14.5 |
+| Replace twice | 100,005 → 99,206 | −0.8% | 284,563 → 271,623 | 484,620 → 470,268 | 43.2 → 27.5 | 4.9 → 14.8 |
+| Replace at frame 7 | 99,772 → 99,010 | −0.8% | 249,090 → 241,706 | 449,147 → 440,351 | 67.8 → 66.7 | 5.3 → 15.0 |
+| Repeated chords, panel open | 118,864 → 117,441 | −1.2% | 285,427 → 272,515 | 486,463 → 472,140 | 112.9 → 120.1 | 9.7 → 20.2 |
+| Same volume every frame | 105,725 → 104,717 | −1.0% | 1,267,543 → 1,223,265 | 1,365,214 → 1,320,227 | 37.2 → 21.0 | 3.6 → 13.4 |
+| Moving volume every frame | 105,753 → 104,744 | −1.0% | 1,267,543 → 1,223,265 | 1,369,182 → 1,324,195 | 37.2 → 21.1 | 3.8 → 13.6 |
+| Fast decay | 111,242 → 113,622 | +2.1% | 111,251 → 113,631 | 222,493 → 227,253 | 44.0 → 31.3 | 2.8 → 2.9 |
+| Fast decay, moving levels | 130,947 → 133,716 | +2.1% | 130,995 → 133,725 | 261,902 → 267,440 | 66.6 → 51.2 | 100.2 → 254.7 |
+| Algorithm 4, moving levels | 133,626 → 133,256 | −0.3% | 133,813 → 133,495 | 267,259 → 266,518 | 162.6 → 158.3 | 117.6 → 228.0 |
+| Algorithm 7 | 111,114 → 110,470 | −0.6% | 111,123 → 110,479 | 222,237 → 220,949 | 43.0 → 45.6 | 2.9 → 12.9 |
+| Strike every eight blocks | 136,749 → 135,029 | −1.3% | 250,521 → 243,093 | 450,803 → 441,963 | 142.8 → 152.2 | 17.9 → 25.2 |
+
+The engine computes two coefficients for the level curve when a voice changes tuning or depth. It ramps the resulting phase depth for slow envelopes. Fast changes still need the curve at each frame. Each algorithm has precomputed operator masks for X, Y and both. A new strike can change which mask a held key needs between grid points.
+
+For modes 70–75 and 80–85 the host sends volume at intervals of 1, 2, 3, 4, 7 or 15 frames. The peak fell by 2.0–3.6%. Every-frame events still cost over a million guest instructions in one callback. Fast decay costs about 2% more. Modeled instruction misses rose in several scenes, particularly during level changes. These counts cannot establish a hardware deadline.
+
+The first nine rows use `tests/bench-sp16.cpp` modes 0, 19, 20, 22, 23, 24, 28, 70 and 80. The last five are additional runs of the busy patch. Fast decay sets both decays to zero and A/B END to 0.5/0.7. Moving levels alternate A/B between 0.4/0.5 and 0.8/0.95 each callback. Algorithm 4 uses that movement with the original envelopes. Algorithm 7 holds the levels fixed. The last row strikes eight keys at frame 5 every eight callbacks.
+
+All 24 FM workloads changed audio with the new response. Four controls (MALLET and PLUCK, sustained and replaced) retained their audio hashes. The standard benchmark's identical-audio check still applies to speed-only changes. These comparisons used its counter with separate hashes for each build.

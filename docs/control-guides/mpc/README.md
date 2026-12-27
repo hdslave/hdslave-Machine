@@ -54,6 +54,8 @@ Push to edit. Minus and Plus jump between groups. Each machine supplies its own 
 | RATIO B2 (0.2.5) | Tune operator B2 relative to the played pitch. |
 | ENGINE (0.2.5) | V2 is the current sound. V1 is the one up to 0.2.4, which older projects keep. |
 
+In 0.2.9, saved V2 sounds use the new FM response. Raise **FM A End** a little for a brighter decay. The bottom half of **DETUNE** gives finer control over slow beating. **FDBK** adds more edge near its midpoint.
+
 **FM envelopes and shared voice controls**
 
 | Control | What it does |

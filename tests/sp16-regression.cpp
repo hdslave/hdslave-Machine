@@ -120,12 +120,11 @@ int main (int argc, char** argv)
     phaseSteps ();
     Client c (argv[1]);
     // Reuse the same instance across rates. The first four hashes come from the released SP-16 0.2.1-sp16.4 CLAP: every V1
-    // must keep them. The fixed-rounding V2 results are from 0.2.7. With changing rounding, 0.2.8
-    // refreshes filter coefficients and ramps the changes in FM TONE's DRIVE gains.
+    // must keep them. The other eight runs use FM TONE V2's revised level, feedback and detune curves in 0.2.9.
     static const struct { int fm, others; uint64_t hash[4]; } expected[] = {
         { 0, 0, { 0xb0a2f168a4a81f79ULL, 0x9f194b57dcd08c73ULL, 0x03524bbb2478b63dULL, 0x84b29e0263ae13f5ULL } },
-        { 1, 0, { 0x3f902ef4ed9c7ed1ULL, 0x721dd2a54af36e97ULL, 0x53610d266f8d63afULL, 0x50b6b62c22aec641ULL } },
-        { 1, 1, { 0x93df3c45ea4e1561ULL, 0xd3b587a93d05a471ULL, 0xb46e4e1424fb7853ULL, 0x81981ded5b0c98b5ULL } } };
+        { 1, 0, { 0x459fc8b3248655fdULL, 0x1f4221b8465f62c9ULL, 0xc95e79258a676625ULL, 0x327431cac7d01491ULL } },
+        { 1, 1, { 0x0213e93351942c8dULL, 0x7c8742f6ac8d8783ULL, 0x802324230303de31ULL, 0xe0f5d12bee504825ULL } } };
     int wrong = 0;
     for (const auto& run : expected)
     {
