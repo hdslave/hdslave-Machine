@@ -484,7 +484,10 @@ uint32_t render (const void* plugin, const sixteen_screen_surface_t* surface, bo
     const auto& m = p.model;
     // Keep the check on the live value even if automation moves it under the cursor.
     const Row* choice = a.menu == Menu::Choices ? selectedRow (p) : nullptr;
-    const bool full = force || a.invalid || (choice && choice->value != a.shown.rows[choice - m.rows].value);
+    // ALGO's list draws ENGINE's routes, so on that one's too.
+    auto moved = [&] (const Row& row) { return row.value != a.shown.rows[&row - m.rows].value; };
+    const bool stale = choice && (moved (*choice) || (a.kind == fmTone && std::any_of (m.rows, m.rows + m.rowCount, [&] (const Row& row) { return row.id == ParamId::dataJ && moved (row); })));
+    const bool full = force || a.invalid || stale;
     if (choice && full) a.shown = m;
     a.invalid = false;
     if (a.menu != Menu::None && !full) return 0;

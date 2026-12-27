@@ -708,10 +708,10 @@ void fmEngines()
     Instance first;
     first.setup (patch);
     first.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 } });
-    const std::vector<uint8_t> old = savedState (first);
+    const std::vector<uint8_t> old = stateWithout (savedState (first), { 35 });
     first.render (1.0, notes, l, r);
     CHECK (finite (l) && peak (l) > 0.1);
-    for (const auto& state : { old, stateWithout (old, { 33, 34 }) })
+    for (const auto& state : { old, stateWithout (old, { 33, 34, 35 }) })
     {
         Instance m;
         CHECK (m.text ("Data J") == "V2"); // a new one's
@@ -734,11 +734,15 @@ void fmEngines()
         m.setup ({ { "Data I", 0.0 } });
         loadState (back, savedState (m));
         CHECK (back.text ("Data J") == "V2" && back.text ("Data I") == "0.25");
-        m.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 }, { "Machine", 8 } }); // KIT entered from it, on the first engine
-        Instance kit;
-        loadState (kit, savedState (m));
-        kit.setup ({ { "Machine", 0 } });
-        CHECK (kit.text ("Data J") == "V1" && kit.value ("Data I") == kit.value ("Data D"));
+        // KIT entered from it, on the first engine: as it was, or from an older project with RATIO B's place.
+        m.setup ({ { "Data I", 0.0 }, { "Data J", 0.0 }, { "Machine", 8 } });
+        for (const bool older : { false, true })
+        {
+            Instance kit;
+            loadState (kit, older ? stateWithout (savedState (m), { 35 }) : savedState (m));
+            kit.setup ({ { "Machine", 0 } });
+            CHECK (kit.text ("Data J") == "V1" && kit.value ("Data I") == (older ? kit.value ("Data D") : 0.0));
+        }
     }
     // A machine chosen anew, and every FM preset, is on the second.
     {
@@ -780,6 +784,15 @@ void fmEngines()
                 CHECK (std::fabs (a[11 * k] / a[11] - (harm < 0.5 ? (k <= 8 ? 1.0 / (double) k : 0.0) : k == 1 ? 1.0 : 0.0)) < 0.01);
             m.render (1.0, { { 0, At::off, 69 } }, l, r);
         }
+    }
+    // With C at 14,080 Hz the seventh partial would fold to 2,560 Hz at the doubled rate.
+    {
+        Instance m (48000);
+        m.setup (pureSine);
+        m.setup ({ { "Data B", 10.0 / 22.0 }, { "Data E", 0.5 - 7.0 / 52.0 }, { "Data J", 1.0 } });
+        m.render (0.4, { { 0, At::on, 105, 1.0 } }, l, r);
+        const auto a = bins (l, 12000);
+        CHECK (a[352] > 0.01 && a[64] < a[352] * 0.001);
     }
     // FDBK: B1 alone (algorithm 8's Y), a sine, then a saw's harmonics around 3/10.
     {
@@ -1887,7 +1900,7 @@ void refusedReports()
         toldOnce (m, out, prefix, 127);
     }
     // Inactive: a flush with no queue changes the machine. Nothing is asked from inside it; a refused flush asks for
-    // another; the next one with room tells all ten, once.
+    // another; the next one with room tells all eleven, once.
     {
         Instance m;
         m.setup ({ { "Machine", 1 } });
@@ -3143,6 +3156,244 @@ void presetOverNotes()
     }
     CHECK (kept == l);
 }
+// What the second engines' review found: each of these failed on the build before.
+void secondEngineReview()
+{
+    std::vector<float> l, r, l2, r2;
+    auto play = [&] (Instance& m, double seconds, const std::vector<At>& events) { m.render (seconds, events, l, r); };
+    auto machine = [] (Instance& m, int which, double engine, const std::vector<std::pair<std::string, double>>& data = {}) {
+        m.setup ({ { "Machine", (double) which } });
+        m.setup ({ { which == 17 ? "Data K" : "Data J", engine } });
+        m.setup (data);
+    };
+    const char* const data[] = { "Data A", "Data B", "Data C", "Data D", "Data E", "Data F", "Data G", "Data H", "Data I" };
+    auto enginesOf = [] (int which) { return which >= 1 && which <= 6 ? std::vector<double> { 0.5, 1.0 } : std::vector<double> { 1.0 }; };
+
+    // Every Data of every second engine at both its ends, one at a time and at random, and under the LFO: never a NaN,
+    // never a howl. (MD's HI-HAT broke at the top of FILTER.)
+    for (int which = 0; which < 18; ++which)
+    {
+        if (which == 8) continue;
+        for (const double engine : enginesOf (which))
+        {
+            uint32_t seed = 77u + (uint32_t) which;
+            auto next = [&] { return seed = seed * 1664525u + 1013904223u, seed >> 16; };
+            for (int take = 0; take < 24; ++take)
+            {
+                Instance m (take % 3 == 2 ? 44100.0 : 48000.0);
+                machine (m, which, engine);
+                if (take < 18) m.setup ({ { data[take / 2], (double) (take % 2) } });
+                else for (const char* name : data) m.setup ({ { name, (double) (next() & 1) } });
+                if (which >= 1 && which <= 6 && take == 7) m.setup ({ { "Data D", 0.8 }, { "LFO Depth", 1.0 }, { "LFO Dest", 6.0 }, { "LFO Speed", 0.7 } });
+                play (m, 0.4, { { 0, At::on, 60, 1.0 }, { 9000, At::on, 43, 0.4 } });
+                if (! finite (l) || peak (l) > 4.0) std::printf ("FAIL %s, engine %.1f, take %d: %s, peak %.2f\n", machines[which], engine, take, finite (l) ? "loud" : "not a number", peak (l)), ++failures;
+                CHECK (finite (l) && finite (r));
+            }
+        }
+    }
+    // MD's HI-HAT up to the top of FILTER: there, and no louder.
+    for (const double filter : { 0.9, 0.955, 0.96, 1.0 })
+    {
+        Instance m;
+        machine (m, 4, 0.5, { { "Data D", filter } });
+        play (m, 0.3, { { 0, At::on, 60, 1.0 } });
+        CHECK (finite (l) && peak (l) > 0.05 && peak (l) < 1.0);
+    }
+    // LENGTH to INF under a note that has nearly gone: it stays where it is.
+    for (const int which : { 11, 15 })
+    {
+        Instance m;
+        machine (m, which, 1.0, { { "Data H", 0.7 } });
+        play (m, 1.0, { { 0, At::on, 60, 1.0 }, { 12000, At::param, 0, 1.0, "Data H" } });
+        const double before = peak (l, 11000, 12000);
+        CHECK (before > 0.001 && before < 0.5 * peak (l) && peak (l, 12400) < 1.5 * before && peak (l, 40000) > 0.5 * before);
+    }
+    // A part turned up from nothing long after the hit is long gone, as the hit would have had it.
+    for (const auto& [which, engine, part, least] : { std::tuple<int, double, const char*, double> { 1, 0.5, "Data E", 0.1 }, { 1, 0.5, "Data H", 0.1 }, { 1, 1.0, "Data E", 0.1 },
+                                                      { 6, 0.5, "Data H", 0.1 }, { 6, 1.0, "Data H", 0.1 } })
+    {
+        Instance quiet, late;
+        const uint64_t when = which == 6 ? 48000 : 24000;
+        for (Instance* m : { &quiet, &late }) machine (*m, which, engine, { { which == 6 ? "Data F" : "Data B", 0.8 }, { part, 0.0 } });
+        play (quiet, 1.5, { { 0, At::on, 60, 1.0 } });
+        late.render (1.5, { { 0, At::on, 60, 1.0 }, { when, At::param, 0, 0.6, part } }, l2, r2);
+        double added = 0.0;
+        for (size_t i = 0; i < l.size(); ++i) added = std::max (added, (double) std::fabs (l[i] - l2[i]));
+        if (added > least) std::printf ("FAIL %s, engine %.1f: %s turned up late adds %.3f\n", machines[which], engine, part, added), ++failures;
+    }
+    // MD's kick with DRIVE let down past where it stops clipping: no step.
+    {
+        Instance m;
+        machine (m, 1, 0.5, { { "Data F", 0.21 }, { "Data B", 0.8 } });
+        play (m, 0.3, { { 0, At::on, 60, 1.0 }, { 7200, At::param, 0, 0.19, "Data F" } });
+        CHECK (maxJump (l, 7100, 7600) < 0.02);
+    }
+    // Notes end when all of them has gone, not only their loudest part.
+    auto endsAt = [&] {
+        size_t last = l.size();
+        while (last > 0 && l[last - 1] == 0.0f) --last;
+        return last > 0 && last < l.size() ? peak (l, last - std::min<size_t> (last, 48), last) : 1.0;
+    };
+    for (const double drive : { 0.0, 0.5, 1.0 })
+    {
+        Instance m;
+        machine (m, 17, 1.0, { { "Data D", 0.5 }, { "Data H", drive } });
+        play (m, 4.0, { { 0, At::on, 48, 1.0 } });
+        CHECK (endsAt() < 0.001);
+    }
+    for (const double noise : { 0.5, 1.0 })
+    {
+        Instance m;
+        machine (m, 6, 1.0, { { "Data H", noise }, { "Data G", 0.0 } });
+        play (m, 6.0, { { 0, At::on, 60, 1.0 } });
+        CHECK (endsAt() < 0.001);
+    }
+    {
+        Instance m;
+        machine (m, 13, 1.0, { { "Data G", 1.0 }, { "Data B", 0.3 } });
+        play (m, 6.0, { { 0, At::on, 36, 1.0 } });
+        CHECK (endsAt() < 0.001);
+    }
+    // RAW TONE's sine swept past hearing does not set the open filter ringing.
+    for (const double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        Instance m (rate);
+        machine (m, 7, 1.0, { { "Data A", 0.0 }, { "Data B", 0.8 }, { "Data D", 1.0 }, { "Filter Reso", 1.0 } });
+        play (m, 1.0, { { 0, At::on, 60, 1.0 } });
+        CHECK (finite (l) && peak (l) > 0.1 && peak (l) < 2.0);
+    }
+    // PHASEBEND's GRIT comes in without an old sample; and a soft note bent down into its softening without one either.
+    {
+        Instance m;
+        machine (m, 10, 1.0, { { "Data H", 0.3 } });
+        play (m, 1.0, { { 0, At::on, 57, 1.0 }, { 12000, At::param, 0, 0.0, "Data H" }, { 30011, At::param, 0, 0.02, "Data H" } });
+        CHECK (maxJump (l, 29900, 30200) < 1.5 * maxJump (l, 20000, 29000) + 0.02);
+    }
+    // MD's kick is the same drum at any rate, from its start.
+    {
+        std::vector<double> at;
+        for (const double rate : { 48000.0, 192000.0 })
+        {
+            Instance m (rate);
+            machine (m, 1, 0.5, { { "Data E", 0.6 } });
+            play (m, 0.1, { { 0, At::on, 60, 1.0 } });
+            for (const double t : { 0.007, 0.008, 0.009, 0.011, 0.014, 0.02 }) at.push_back (l[(size_t) (t * rate)]);
+        }
+        for (size_t i = 0; i < 6; ++i) CHECK (std::fabs (at[i] - at[i + 6]) < 0.06);
+    }
+    // A CLAP whose BURSTS are turned down in the middle still dies away.
+    for (const double engine : { 0.5, 1.0 })
+    {
+        Instance m;
+        machine (m, 3, engine, { { "Data A", 1.0 }, { "Data C", 0.6 } });
+        play (m, 1.0, { { 0, At::on, 60, 1.0 }, { 1200, At::param, 0, 0.0, "Data A" } });
+        CHECK (peak (l, 2900, 4000) > 0.01 && peak (l, 40000) < 0.01);
+    }
+    // FM TONE too plays out on the engine it was struck with, and the next note takes the new one.
+    for (const double engine : { 0.0, 1.0 })
+    {
+        Instance m, turned;
+        for (Instance* one : { &m, &turned }) machine (*one, 0, engine, { { "FM A Level", 0.5 } });
+        play (m, 0.6, { { 0, At::on, 57, 1.0 } });
+        turned.render (0.6, { { 0, At::on, 57, 1.0 }, { 9000, At::param, 0, 1.0 - engine, "Data J" } }, l2, r2);
+        CHECK (l == l2);
+        play (m, 0.6, { { 0, At::on, 64, 1.0 } });
+        turned.render (0.6, { { 0, At::on, 64, 1.0 } }, l2, r2);
+        CHECK (l != l2);
+    }
+    // FM DRUM's FDBK moves alone: the drum takes it.
+    for (const double engine : { 0.5, 1.0 })
+    {
+        Instance m, turned;
+        for (Instance* one : { &m, &turned }) machine (*one, 6, engine, { { "Data F", 0.8 } });
+        play (m, 0.6, { { 0, At::on, 60, 1.0 } });
+        turned.render (0.6, { { 0, At::on, 60, 1.0 }, { 9000, At::param, 0, 0.8, "Data I" } }, l2, r2);
+        CHECK (l != l2);
+    }
+    // A parameter's default, as a host's reset has it, is its machine's.
+    {
+        Instance m;
+        auto resets = [&] (const std::string& name) {
+            clap_param_info info {};
+            for (uint32_t i = 0; i < m.params->count (m.plugin); ++i)
+                if (m.params->get_info (m.plugin, i, &info) && info.id == m.id (name)) return info.default_value;
+            return -1.0;
+        };
+        for (int which = 17; which >= 0; --which)
+        {
+            if (which == 8) continue;
+            m.setup ({ { "Machine", (double) which } });
+            for (const char letter : std::string ("ABCDEFGHIJK")) CHECK (resets (std::string ("Data ") + letter) == m.value (std::string ("Data ") + letter));
+        }
+        for (int which = 0; which < 12; ++which)
+        {
+            m.setup ({ { "Kit 3 Machine", (double) which } });
+            for (const char letter : std::string ("ABCDEFGHIJK")) CHECK (resets (std::string ("Kit 3 Data ") + letter) == m.value (std::string ("Kit 3 Data ") + letter));
+        }
+    }
+    // FM TONE on V1 with 0.25 in RATIO B2, saved and loaded: 0.25 still.
+    {
+        Instance m, back;
+        m.setup ({ { "Data D", 0.5 }, { "Data I", 0.0 }, { "Data J", 0.0 } });
+        loadState (back, savedState (m));
+        CHECK (back.value ("Data I") == 0.0 && back.text ("Data J") == "V1" && savedState (back) == savedState (m));
+    }
+    // DRIVE on, off and up under a held FM TONE: it goes across, without a step.
+    for (const auto& [from, to] : { std::pair { 0.0, 1.0 }, std::pair { 1.0, 0.0 }, std::pair { 0.2, 1.0 } })
+    {
+        double step = 0.0, usual = 0.0;
+        for (uint32_t at = 9600; at < 9600 + 24 * 32; at += 32)
+        {
+            Instance m;
+            machine (m, 0, 1.0, { { "FM A Level", 0.3 }, { "FM A End", 1.0 }, { "Amp Drive", from } });
+            play (m, 0.3, { { 0, At::on, 33, 1.0 }, { at, At::param, 0, to, "Amp Drive" } });
+            if (at == 9600)
+            {
+                Instance split;
+                machine (split, 0, 1.0, { { "FM A Level", 0.3 }, { "FM A End", 1.0 }, { "Amp Drive", from } });
+                split.render (0.3, { { 0, At::on, 33, 1.0 }, { at, At::param, 0, to, "Amp Drive" } }, l2, r2, 7);
+                CHECK (l == l2 && r == r2);
+            }
+            auto most = [&] (size_t a, size_t b) { return maxJump (l, a, b); };
+            step = std::max (step, most (at - 1, at + 64)), usual = std::max ({ usual, most (at - 1500, at - 2), most (at + 1500, at + 3000) });
+        }
+        CHECK (step < 2.0 * usual);
+    }
+    // A high C with all of HARM's partials: they do not fold back as low tones.
+    for (const double key : { 108.0, 114.0, 120.0 })
+    {
+        Instance m;
+        machine (m, 0, 1.0, { { "Data A", 0.0 }, { "Data E", 0.5 - 0.5 * 19.0 / 26.0 }, { "Data G", 0.0 }, { "Data H", 0.0 }, { "FM A Level", 0.0 }, { "FM B Level", 0.0 } });
+        play (m, 0.5, { { 0, At::on, (int) key, 1.0 } });
+        const double hz = 440.0 * std::exp2 ((key - 69.0) / 12.0);
+        auto tone = [&] (double f) {
+            double re = 0.0, im = 0.0;
+            for (size_t i = 0; i < 12000; ++i)
+            {
+                const double w = 2.0 * 3.14159265358979323846 * f / 48000.0 * (double) i, fade = 0.5 - 0.5 * std::cos (2.0 * 3.14159265358979323846 * (double) i / 12000.0);
+                re += fade * l[8000 + i] * std::cos (w), im += fade * l[8000 + i] * std::sin (w);
+            }
+            return std::sqrt (re * re + im * im);
+        };
+        for (int k = 3; k <= 11; k += 2)
+        {
+            const double back = std::fabs (std::remainder (k * hz, 96000.0));
+            if (k * hz > 48000.0 && back < 18000.0) CHECK (tone (back) < 0.003 * tone (hz)); // 50 dB down
+        }
+    }
+    // A velocity that is not a number: no sound, or one at the least of it, but never a NaN.
+    for (int which = 0; which < 18; ++which)
+        for (const double engine : { 0.0, 1.0 })
+        {
+            Instance m;
+            machine (m, which, engine);
+            play (m, 0.05, { { 0, At::on, 60, std::nan ("") } });
+            CHECK (finite (l) && finite (r));
+            play (m, 0.05, { { 0, At::on, 60, 1.0 } });
+            CHECK (finite (l) && finite (r) && peak (l) > 0.001);
+        }
+}
+
 } // namespace
 
 int main (int argc, char** argv)
@@ -3185,6 +3436,7 @@ int main (int argc, char** argv)
     presetOverNotes();
     blockSizes();
     blockSizesBarrage();
+    secondEngineReview();
     fuzz();
     entry->deinit();
     std::printf ("%s: %d checks, %d failed\n", failures ? "FAILED" : "ok", checks, failures);

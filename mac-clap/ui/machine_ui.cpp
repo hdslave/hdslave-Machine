@@ -47,7 +47,7 @@ constexpr VoiceLabel labels[] = {{"FM TONE", "4-OPERATOR FM"},      {"PUNCH KICK
                                  {"HI-HAT", "METAL + NOISE"},       {"CYMBAL", "6 METAL OSCILLATORS"},
                                  {"FM DRUM", "2-OPERATOR FM HIT"},  {"RAW TONE", "SINE, NOISE, IMPULSE"},
                                  {"KIT", "8 DRUM SLOTS"},           {"TERRAIN", "ORBITING A SURFACE"},
-                                 {"PHASEBEND", "VECTOR PHASESHAPER"}, {"VOWEL", "TWO-FORMANT VOICE"},
+                                 {"PHASEBEND", "VECTOR PHASESHAPER"}, {"VOWEL", "FORMANT VOICE"},
                                  {"MALLET", "STRUCK RESONATOR"},    {"PLUCK", "PLUCKED STRING"},
                                  {"WANDER", "RANDOM-WALK SYNTH"},   {"PULSAR", "GATED PULSE TRAIN"},
                                  {"ORGAN", "8 DRAWBARS"},           {"RESO KICK", "PULSE RESONATOR"}};

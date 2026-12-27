@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.7-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.8-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -47,7 +47,7 @@ Try **1** to hear two modulation paths meet at C, then **8** to hear operators s
 | Harmonics | Left adds partials to C, right to A and B1. The middle is plain sines. |
 | Detune | Moves A and B2 apart: a slow drift in the lower half, clearly out of tune above it. |
 | Feedback | Turns the looped operator into a saw around 40, and into noise from about 80. |
-| Engine | **V2** is the current sound. **V1** is FM Tone as it was up to 0.2.4. |
+| Engine | **V2** is the current sound. **V1** is FM Tone as it was up to 0.2.4. Changing Engine affects the next note. |
 
 Projects made with an older version open on **V1** and sound as they did. Set **Engine** to **V2** to hear them on the new one.
 

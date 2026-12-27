@@ -468,7 +468,7 @@ void PanelUI::resetParam (int param)
 {
     if (param < 0 || param >= int (p_->params.size())) return;
     endWheelGesture();
-    p_->setValueOnce (param, p_->params[(size_t) param].defVal);
+    p_->setValueOnce (param, p_->defaultNow (param));
     lastTouched_ = param;
 }
 
@@ -1079,7 +1079,7 @@ void PanelUI::openMenu (int param, float x, float y)
     popupItems_.clear();
     popupValues_.clear();
 
-    popupItems_.push_back ("RESET TO DEFAULT (" + p_->formatParamValue (pr.id, pr.defVal) + ")");
+    popupItems_.push_back ("RESET TO DEFAULT (" + p_->formatParamValue (pr.id, p_->defaultNow (param)) + ")");
     popupValues_.push_back (0);
 
     const int cc = p_->findCcForParam (pr.id);

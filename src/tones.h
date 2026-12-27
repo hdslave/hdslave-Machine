@@ -256,7 +256,11 @@ inline float softer (const State& s) { return 1.0f - s.velocity; }
 inline void mellow (State& s, float* x, float hz, float rate)
 {
     const float soft = softer (s), corner = 3.0f * hz;
-    if (corner >= 0.3f * rate * soft * soft) return;
+    if (corner >= 0.3f * rate * soft * soft)
+    {
+        s.mellowed = x[frames - 1]; // it goes on from here, if the note comes down to it
+        return;
+    }
     const float w = 2.0f * dsp::pi * corner / (rate * soft * soft), b = 1.0f / (1.0f + w);
     const Loop smooth (b);
     F last = all (s.mellowed);
@@ -468,12 +472,26 @@ inline float contain (float most, float& d, float& v)
     fm::halve (s, x, y, frames);
     centre (s, y, 0.4f, n.rate);
     const float hold = 1.0f + 31.0f * n.knob[7] * n.knob[7];
-    if (hold <= 1.0f) return;
+    if (hold <= 1.0f)
+    {
+        b.held = 0.0f; // turned up later, it starts with a new sample
+        return;
+    }
     for (float& o : s.out)
     {
         if ((b.held -= 1.0f) <= 0.0f) b.value = o, b.held += hold;
         o = b.value;
     }
+}
+
+// LENGTH: the fall of the whole note. INF holds it where it has got to. True when it is over.
+inline bool lasts (State& s, const Note& n)
+{
+    const bool inf = n.knob[7] >= infAbove;
+    if (inf && s.env[1] == 1.0f) return false;
+    Fall e (s.env[1], inf ? 1.0f : s.coef (2, std::max (0.005f, n.v[7]), n.rate), frames / 4);
+    for (uint32_t i = 0; i < frames; i += 4) store (s.out + i, mul (load (s.out + i), e.next()));
+    return ! inf && s.env[1] < gone;
 }
 
 // --- VOWEL ----------------------------------------------------------------------------------------------------------
@@ -555,13 +573,7 @@ inline float contain (float most, float& d, float& v)
     s.ph[0] += frames * inc;
     w = to;
     centre (s, x, 0.5f, n.rate);
-    const bool inf = n.knob[7] >= infAbove;
-    if (! inf)
-    {
-        Fall e (s.env[1], s.coef (2, std::max (0.005f, n.v[7]), n.rate), frames / 4);
-        for (uint32_t i = 0; i < frames; i += 4) store (s.out + i, mul (load (s.out + i), e.next()));
-    }
-    s.done = ! inf && s.env[1] < gone;
+    s.done = lasts (s, n);
 }
 
 // --- PULSAR ---------------------------------------------------------------------------------------------------------
@@ -656,13 +668,7 @@ inline bool plays (int mask, uint32_t k, float chance)
     fm::halve (s, x, y, frames);
     mellow (s, y, n.rate * perFast, n.rate);
     centre (s, y, 1.3f, n.rate);
-    const bool inf = n.knob[7] >= infAbove;
-    if (! inf)
-    {
-        Fall e (s.env[1], s.coef (2, std::max (0.005f, n.v[7]), n.rate), frames / 4);
-        for (uint32_t i = 0; i < frames; i += 4) store (s.out + i, mul (load (s.out + i), e.next()));
-    }
-    s.done = ! inf && s.env[1] < gone;
+    s.done = lasts (s, n);
 }
 
 // --- WANDER ---------------------------------------------------------------------------------------------------------
@@ -911,6 +917,9 @@ struct Modes
 struct Bank
 {
     Modes modes[6];
+    // A pair of groups with zero gain from the start can skip both tuning and ringing.
+    // Once excited, keep it live across retunes so its stored energy always decays.
+    unsigned live = 0;
     float key[8] {};
     float width = 1.0f, where = 1.0f; // how long the mallet touches, and how near POSITION it lands
 };
@@ -952,6 +961,9 @@ struct Bank
     const F share = all (0.62f * std::min (1.0f, most / std::max (0.01f, sumOf (sum)))), other = mul (share, all (0.38f / 0.62f));
     for (int k = 0; k < 3; ++k)
     {
+        const unsigned pair = 9u << k;
+        if (sumOf (g[k]) != 0.0f) b.live |= pair;
+        if (!(b.live & pair)) continue;
         b.modes[k].tune (mul (f[k], all (0.5f)), last[k], mul (g[k], share));
         b.modes[k + 3].tune (mul (mul (f[k], all (0.5f)), mulAdd (one, spread, load (uneven + 4 * k))), last[k], mul (g[k], other));
     }
@@ -990,9 +1002,12 @@ struct Bank
         }
         store (s.seeds, seeds);
     }
-    for (Modes& four : b.modes)
-        if (struck) four.ring<true> (x, y);
-        else four.ring<false> (x, y);
+    for (int k = 0; k < 6; ++k)
+    {
+        if (!(b.live & (1u << k))) continue;
+        if (struck) b.modes[k].ring<true> (x, y);
+        else b.modes[k].ring<false> (x, y);
+    }
     F peak = all (0.0f);
     for (uint32_t i = 0; i < frames; i += 4)
     {
@@ -1191,11 +1206,11 @@ struct Tap // a place between two samples of a ring, and its cubic's four weight
     F peak = all (0.0f);
     for (uint32_t i = 0; i < frames; i += 4)
     {
-        const F x = load (sum + i);
+        const F x = mulAdd (load (sum + i), body, load (box + i));
         peak = highest (peak, size (x));
-        store (s.out + i, mul (mulAdd (x, body, load (box + i)), g));
+        store (s.out + i, mul (x, g));
     }
-    s.done = (float) s.t > 0.05f * n.rate && ! picking && sumOf (peak) < gone;
+    s.done = (float) s.t > 0.05f * n.rate && ! picking && sumOf (peak) < gone; // the box too
 }
 
 // --- RAW TONE -------------------------------------------------------------------------------------------------------
@@ -1224,12 +1239,16 @@ struct Tap // a place between two samples of a ring, and its cubic's four weight
     else
     {
         U at = all (s.ph[0]);
-        const F base = all (n.hz * per), far = all (sweep), most = all (top);
+        const F base = all (n.hz * per), far = all (sweep), most = all (top), none = all (0.0f), one = all (1.0f);
+        const float past = std::min (18500.0f, 0.45f * n.rate) * per; // a pitch above hearing
+        const F five = all (5.0f), perPast = all (5.0f / past);
         uint32_t before4 = s.ph[0];
         for (uint32_t i = 0; i < frames; i += 4)
         {
-            const U p = drums::walk (at, lowest (mul (base, power (mul (far, bend.next()))), most));
-            if (source == 0) store (x + i, sineAt (p));
+            const F by = lowest (mul (base, power (mul (far, bend.next()))), most);
+            const U p = drums::walk (at, by);
+            // It fades on the way there: a sweep held at the top would sit where the open filter rings.
+            if (source == 0) store (x + i, mul (sineAt (p), clamp (mulSub (five, by, perPast), none, one)));
             else
             {
                 const F half = sineAt (shift<1> (p)); // half a turn over the beat: up and back
@@ -1329,7 +1348,7 @@ struct Tap // a place between two samples of a ring, and its cubic's four weight
         for (float& v : s.out) v = s.tone.svf.low (v);
     }
     else s.tone.hz = 0.0f;
-    s.done = s.count != 0 && to < gone && s.pulse < gone;
+    s.done = s.count != 0 && to < gone && s.pulse < gone && std::fabs (s.offset) < gone;
 }
 
 struct Extra

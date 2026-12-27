@@ -138,6 +138,7 @@ struct DesktopPlugin
 
     std::vector<CachedParamInfo> params;
     int findParamIndex (clap_id id) const;
+    double defaultNow (int param) const; // what a reset puts back: some follow another parameter (Machine's Data its MACHINE)
 
     std::vector<PresetEntry> presets;
     int currentPresetIndex = -1;

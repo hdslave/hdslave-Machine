@@ -322,7 +322,26 @@ template <class Write> void writePanelValues (Plugin& p, Write write)
 
 uint32_t paramsCount (const clap_plugin*) { return paramCount; }
 
-bool paramsInfo (const clap_plugin*, uint32_t index, clap_param_info* info)
+// A parameter's default. A Data's is its machine's, so a reset puts back what the machine starts with.
+float defaultNow (const Plugin& p, const Param& param)
+{
+    auto now = [&] (uint32_t id) { return (int) p.values[paramIndex (id)].load (std::memory_order_relaxed); };
+    auto of = [] (uint8_t kind, uint32_t k) { return dataSpec (kind, k).used() ? dataSpec (kind, k).def : 0.0f; };
+    uint32_t slot = 0, field = 0;
+    const bool inSlot = kitField (param.id, slot, field);
+    const uint8_t main = (uint8_t) std::min<int> (now (ParamId::machine), kindCount - 1);
+    for (uint32_t k = 0; k < dataCount; ++k)
+        if (inSlot && param.id == kitDataId (slot, k))
+        {
+            const uint8_t kind = slotKinds[std::min<int> (now (kitId (slot, ParamId::kitMachine)), slotKindCount - 1)];
+            return kind == kitDefaultMachines[slot] ? param.def : of (kind, k); // (the first kit's own)
+        }
+        else if (! inSlot && param.id == dataId (k))
+            return of (main == kit ? p.beforeKit.load (std::memory_order_relaxed) : main, k);
+    return param.def;
+}
+
+bool paramsInfo (const clap_plugin* plugin, uint32_t index, clap_param_info* info)
 {
     if (index >= paramCount) return false;
     const auto& p = paramAt (index);
@@ -333,7 +352,7 @@ bool paramsInfo (const clap_plugin*, uint32_t index, clap_param_info* info)
     std::snprintf (info->module, sizeof (info->module), "%s", p.module);
     info->min_value = p.min;
     info->max_value = p.max;
-    info->default_value = p.def;
+    info->default_value = defaultNow (of (plugin), p);
     return true;
 }
 
@@ -591,9 +610,9 @@ void addShared (Plugin& p, ui::Group group, ui::Role role, uint32_t id, uint8_t 
 // Data A-K a machine uses, as rows (`slot` -1 the main machine's).
 void addData (Plugin& p, uint8_t kind, int slot, ui::Group group, uint8_t machineKind)
 {
-    // Data I is not V1's: FM DRUM's FDBK, and FM TONE's RATIO B2 (V1 has one ratio for both Bs).
+    // Data I is not V1's: FM DRUM's FDBK, ORGAN's PERC, and FM TONE's RATIO B2 (V1 has one ratio for both Bs).
     const float engine = p.values[paramIndex (slot >= 0 ? kitDataId ((uint32_t) slot, 9) : dataId (9))].load (std::memory_order_relaxed);
-    const bool first = (kind == fmTone || kind == efm) && dataValue (dataSpec (kind, 9), engine) < 1.0f;
+    const bool first = (kind == fmTone || kind == efm || kind == organ) && dataValue (dataSpec (kind, 9), engine) < 1.0f;
     const bool oneB = first && kind == fmTone;
     for (uint32_t k = 0; k < dataCount; ++k)
     {
@@ -921,7 +940,8 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
     }
     const auto kind = (uint8_t) loaded[paramIndex (ParamId::machine)];
     // From before any machine had an ENGINE: Data I and J meant something to RESO KICK alone, and a host may have left
-    // anything in the others'. They play their first engine.
+    // anything in the others'. They play their first engine. (So do 0.2.5's and 0.2.6's, never released: they had some
+    // ENGINEs, but nothing in them says so.)
     if (! engines)
     {
         if ((kind == kit ? before : kind) != kick) ratioB2 = engine = 0.0f;
@@ -929,9 +949,9 @@ bool stateLoad (const clap_plugin* plugin, const clap_istream* stream)
             if (slotKinds[(int) loaded[paramIndex (kitId (slot, ParamId::kitMachine))]] != kick)
                 loaded[paramIndex (kitDataId (slot, 8))] = loaded[paramIndex (kitDataId (slot, 9))] = 0.0f;
     }
-    // FM TONE from before it had a second engine: 0 in ENGINE keeps it on the first. RATIO B2 (0 too, and not heard
-    // there) takes RATIO B1's place, so a change to the second starts from the same ratios.
-    if ((kind == kit ? before : kind) == fmTone && engine == 0.0f && ratioB2 == 0.0f) ratioB2 = loaded[paramIndex (ParamId::dataD)];
+    // FM TONE from then: its RATIO B2, not heard on the first engine, takes RATIO B1's place, so a change to the second
+    // starts from the same ratios.
+    if (! engines && (kind == kit ? before : kind) == fmTone) ratioB2 = loaded[paramIndex (ParamId::dataD)];
     setAll (p, loaded, before);
 #if MACHINE_SP16
     if (p.hostParams && p.hostParams->rescan)

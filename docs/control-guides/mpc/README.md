@@ -2,7 +2,10 @@
 
 Select one of 18 engines. Its Data controls change with the engine, then feed the shared voice section.
 
-Interface version **0.2.1**. Several engines were renamed in 0.2.4: see [the list of names](../../../README.md#machines). FM TONE gained RATIO B2 and ENGINE in 0.2.5, and six drums ENGINE in 0.2.6, after these pictures were made. Turn the wheel to select a row. Push to edit. Minus and Plus jump between groups. Each engine supplies its own Data labels.
+The pictures show version **0.2.1**. Several [machine names](../../../README.md#machines) changed in 0.2.4.
+FM Tone gained Ratio B2 and Engine in 0.2.5. Six drums gained Engine in 0.2.6, followed by the remaining ten machines
+and Organ's Perc control in 0.2.7. Engine changes take effect on the next note. Turn the wheel to select a row.
+Push to edit. Minus and Plus jump between groups. Each machine supplies its own Data labels.
 
 [![Machine on MPC Sample with labeled controls](overview.webp)](overview.webp)
 

@@ -166,12 +166,39 @@ int main (int argc, char** argv)
             available = 1000;
             params->flush (p, &one, &out);
         };
+        // How many rows read differently on V1 and on the last engine: its own; FM DRUM's FDBK and ORGAN's PERC, "-" on
+        // V1; and FM TONE's RATIO B2 with B1, RATIO B there.
+        auto differ = [&] (int machine) {
+            host (ParamId::machine, machine);
+            int used = 0, changed = 0;
+            for (uint32_t k = 0; k < dataCount; ++k) used += dataSpec ((uint8_t) machine, k).used();
+            host (dataId (engineOf ((uint8_t) machine)), 0.);
+            frame();
+            const auto first = pixels;
+            host (dataId (engineOf ((uint8_t) machine)), 1.);
+            frame();
+            const int lines = (std::min (used, 10) + 1) / 2;
+            for (int row = 0; row < std::min (used, 10); ++row)
+            {
+                const int top = 55 + row / 2 * 230 / lines, bottom = 55 + (row / 2 + 1) * 230 / lines, side = row % 2 ? 510 : 238;
+                bool moved = false;
+                for (int y = top; y < bottom; ++y) moved |= !std::equal (&pixels[y * stride + side], &pixels[y * stride + side + 268], &first[y * stride + side]);
+                changed += moved;
+            }
+            return changed;
+        };
+        assert (differ (efm) == 2 && differ (organ) == 2 && differ (terrain) == 1 && differ (fmTone) == 3);
         for (int machine : {(int) efm, (int) fmTone})
         {
             host (ParamId::machine, machine);
             frame();
             for (double engine : {0., .5, 1., 0.}) host (ParamId::dataJ, engine), frame();
         }
+        // ALGO's list open: its routes are ENGINE's.
+        tap (460, 80);
+        for (double engine : {1., 0., 1., 0.}) host (ParamId::dataJ, engine), frame();
+        tap (20, 20);
+        frame();
         host (ParamId::machine, kit);
         host (kitId (0, ParamId::kitMachine), slotIndexOf (efm));
         frame();

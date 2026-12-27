@@ -1,4 +1,8 @@
-# Machine SP-16 0.2.1-sp16.7
+# Machine SP-16 performance
+
+See [0.2.8](#voice-fixes-and-fm-routing-028) for the latest voice changes and FM benchmarks.
+
+## Earlier 0.2.1 builds
 
 The second optimization pass used 11.36% fewer ARM instructions than local build 0.2.1-sp16.5. Modeled L1 data misses fell 27.96% and instruction misses fell 2.90%. Every measured callback used fewer instructions, including the peaks during repeated chord changes.
 
@@ -136,7 +140,32 @@ V2 works on four samples at a time and 32 frames ahead, whatever the callback's 
 
 V1 costs what it did in 0.2.6, within 0.3%, and its drums within 1.6%. These are model counts: no SP-16 was timed. An instruction count can flatter an engine. On an Apple ARM64 core, V2 takes 30–64% fewer cycles a block than V1 on eight machines. The two cheapest gain nothing there: RAW TONE takes about as many, RESO KICK 12% more.
 
-## Reproducing the comparison
+## Voice fixes and FM routing (0.2.8)
+
+Compared `44d64f7` (0.2.7-sp16.1, SHA-256 `12d4928e89a3d401eebb3234f5e06d7b59cd68cb729bf60eff56df597808bbd1`) with 0.2.8-sp16.1 (`d4624d0b20ec287eda717da40e17bfd0297ce7857d3e46457d7a45678e1cc150`). Both builds ran 64 frames at 44.1 kHz in Cortex-A9 QEMU. Each row goes from 0.2.7 to 0.2.8. The peak pair is the largest sum of two consecutive callbacks within blocks 48–192. Modeled L1 data misses are means across both stack layouts. Each layout produced the same instruction counts. All 22 workloads kept the same audio hashes across builds and layouts.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1 data misses |
+|---|---:|---:|---:|---:|---:|
+| FM, filter open | 65,171 → 61,219 | −6.1% | 65,171 → 61,219 | 130,342 → 122,438 | 4.1 → 4.2 |
+| FM Keys triad | 31,602 → 30,135 | −4.6% | 32,894 → 31,472 | 65,788 → 62,944 | 1.8 → 3.7 |
+| FM, eight busy voices | 103,769 → 97,657 | −5.9% | 103,778 → 97,666 | 207,547 → 195,323 | 26.8 → 35.8 |
+| FM, replace eight | 105,823 → 99,613 | −5.9% | 234,193 → 226,101 | 446,554 → 426,158 | 60.4 → 67.7 |
+| FM, replace twice | 106,206 → 100,005 | −5.8% | 291,171 → 284,563 | 503,580 → 484,620 | 33.1 → 43.2 |
+| FM, replace at frame 7 | 105,985 → 99,772 | −5.9% | 257,614 → 249,090 | 469,975 → 449,147 | 60.6 → 67.8 |
+| FM, same volume every frame | 111,994 → 105,725 | −5.6% | 1,296,391 → 1,267,543 | 1,400,174 → 1,365,214 | 30.0 → 37.2 |
+| FM, moving volume every frame | 112,022 → 105,753 | −5.6% | 1,296,391 → 1,267,543 | 1,404,142 → 1,369,182 | 30.1 → 37.2 |
+| MALLET | 50,039 → 46,844 | −6.4% | 69,891 → 64,675 | 139,782 → 129,350 | 66.9 → 69.8 |
+| MALLET, replace eight | 66,310 → 60,639 | −8.6% | 194,094 → 183,030 | 306,790 → 286,647 | 185.1 → 148.0 |
+| PLUCK | 56,805 → 56,901 | +0.2% | 57,503 → 57,599 | 114,376 → 114,568 | 323.9 → 442.2 |
+| PLUCK, replace eight | 58,408 → 58,504 | +0.2% | 185,656 → 185,776 | 309,629 → 309,909 | 402.5 → 409.1 |
+
+FM TONE computes the operators feeding each output at compile time. Each voice reuses its tuning while the inputs and modulation bounds allow it. MALLET skips groups of resonators that have had no excitation. Once excited, they keep ringing across retunes.
+
+The twelve FM volume tests keep the volume steady or alternate two settings every 1, 2, 3, 4, 7 or 15 frames in block 128. Peak instruction counts fell by 2.2–4.0% across those tests. Very short splits still multiply the work. PLUCK costs slightly more and its modeled cache misses increase with eight held notes. In a separate comparison of TERRAIN within 0.2.8, V1 averaged 71,251 instructions and V2 averaged 74,275. V2 used 4.2% more instructions. These counts cannot establish a safe voice count or a hardware deadline.
+
+To repeat these rows, use the toolchain below and the 0.2.7 build as the reference. Run `tools/bench-sp16.py` for modes `0 19 20 22 23 24 34 35 212 213 70 71 72 73 74 75 80 81 82 83 84 85`. The separate sound fingerprints also exercise deliberate changes to drum and string tails.
+
+## Reproducing the earlier 0.2.1 comparison
 
 Use the [SP-16 build instructions](../README.md#sp-16) and the GCC 11.4.0 image. In a checkout of the previous local commit `792153f`, build with `make sp16` and save its CLAP as `build/previous.clap` in the new checkout. On the host, extract the released CLAP for the compatibility test.
 

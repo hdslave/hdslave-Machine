@@ -69,7 +69,7 @@ random-18 8ababe03d40ba87d
 random-19 8dab1107b1bc6f39
 random-20 993fb2f91e571cb5
 random-21 e4f17b3b4259f701
-random-22 c4b43ef4f5dc7d36
+random-22 b57da3368bee7aa8
 random-23 d639eba61c39dd8d
 preset-terrain-drone e732dbd09b7ebca9
 preset-terrain-bass dbbf3e7cff2fa019
@@ -80,7 +80,7 @@ preset-vox-knock 7d8575899ecb19c1
 preset-marimba 61e8938a497429d1
 preset-gong daf691e3257f13b5
 preset-pluck-harp c851aaa14063fb65
-preset-pluck-bass f750b3b60e8662b5
+preset-pluck-bass b56d63d26d3c7049
 preset-gendy-insects 282558b5554d4825
 preset-gendy-buzz 7ee6acc6210f602d
 preset-pulsar-rhythm ed58df55ad00eb49
@@ -98,7 +98,7 @@ machine-14 f4feb667ec63c971
 machine-15 1b94b5177839eba9
 machine-16 391d5997b7a2f80d
 machine-17 217b1420661a8095
-kit-explorer a5d462f11d97cd2d
+kit-explorer 85eb1efd5b297641
 kit-low-wire 4c376f8bd274ca6d
 v1-algorithm-1 ffa831acaa68eeb5
 v1-algorithm-2 5f19604345776805
@@ -117,12 +117,12 @@ md-machine-5 ae75169620c335ed
 md-machine-5-open 0cdc3f39b42ed56d
 md-machine-6 374ae59555845c21
 md-kit-groove 17f846231cc354c7
-md-moving-1 0c3fba828ad56e7d
+md-moving-1 d192650927477465
 md-moving-2 8ad5e33dfb5b8e01
-md-moving-3 a073f054300d6411
+md-moving-3 ae5e8fc1c19d162d
 md-moving-4 22aba809c0e6e3a1
 md-moving-5 73f85f7f413fba91
-md-moving-6 ce207fb27d0fc3e9
+md-moving-6 290518d1d91616d1
 ar-machine-1 2fd76db314ec8e65
 ar-machine-2 0f19b880c17657e1
 ar-machine-3 7c33ddae47a7dc29
@@ -134,10 +134,10 @@ ar-machine-6 8adc6b1e206bfd7d
 ar-kit-groove 8d255f6c0efc7a32
 ar-moving-1 6714a89ffce79139
 ar-moving-2 5ee736882d80e429
-ar-moving-3 4d06e9254680c0c9
+ar-moving-3 bf6c51b5e99db825
 ar-moving-4 5bb98fcb2503eb11
 ar-moving-5 f233ecf2563f87b5
-ar-moving-6 248076691bc422cd
+ar-moving-6 e6790f7df701859d
 kit-chrome d697e211bffe0ebd
 kit-ember 55d7d31b79a6233d
 v1-machine-7 065f97c082f78189
@@ -179,8 +179,8 @@ v2-moving-9 ed367ec1828176c1
 v2-moving-10 7bfd77eb7e1298e9
 v2-moving-11 8abc096ea51c4695
 v2-moving-12 df4903413c60689d
-v2-moving-13 afbe9f1ec7e4a415
+v2-moving-13 0f2a2e95465c1a0d
 v2-moving-14 9b370ff83fb60151
 v2-moving-15 26316b3c7cc49021
 v2-moving-16 854306b756fd507d
-v2-moving-17 4ee6c1b42ecac38d
+v2-moving-17 9e6d1e5452d962bd

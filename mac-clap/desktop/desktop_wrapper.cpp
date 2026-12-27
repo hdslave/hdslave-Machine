@@ -1305,6 +1305,13 @@ double DesktopPlugin::displayValue (int index) const
     return getParamValue (params[size_t (index)].id);
 }
 
+double DesktopPlugin::defaultNow (int param) const
+{
+    const auto& cached = params[(size_t) param];
+    clap_param_info_t info {};
+    return innerParams && innerParams->get_info (inner, cached.index, &info) && info.id == cached.id ? info.default_value : cached.defVal;
+}
+
 std::string DesktopPlugin::formatParamValue (clap_id id, double value) const
 {
     char buf[96] {};

@@ -195,6 +195,14 @@ struct Fall
     }
 };
 
+// A decay that is not heard now, on by a sub-block: a part turned up later is then where it would have been.
+inline void unheard (State& s, const Tuning& t, int k)
+{
+    static_assert (frames == 32);
+    const float eight = t.fall4[k] * t.fall4[k], sixteen = eight * eight;
+    s.env[k] *= sixteen * sixteen;
+}
+
 // The four filters over a sub-block: `Next` puts together each sample's four inputs.
 template <int width, F (*Next) (const float*, F)>
 inline void filters (State& s, const Tuning& t, const float* x, float* out)
@@ -306,7 +314,7 @@ inline float clipping (float drive)
 // First a click, always the same: most of a turn of a low sine that starts near its bottom, over in 5 ms. Only then, from
 // nothing, the drum: a plain sine, SWEEP falling to TUNE over SWP TIME in Hz, and a level that falls from the start.
 // CLICK squares the click off. DRIVE clips the sine before its level, so it stays as square while it dies away.
-constexpr float clickEnds = 0.006f;
+constexpr float clickEnds = 0.006f, kickOpens = 0.0214f; // (by the second it is all there)
 inline void tuneKick (Tuning& t, const Knobs& k)
 {
     t.step (0, k.v[0] * k.pitch);
@@ -331,7 +339,7 @@ inline void tuneKick (Tuning& t, const Knobs& k)
     U at = all (s.ph[0]), seeds = load (s.seeds);
     const F inc = all (t.inc[0]), limit = all (0.45f * dsp::cycle), deep = all (t.g[2]), thump = all (30.0f * dsp::cycle / t.rate);
     const F in = all (t.g[0]), makeup = all (t.g[1]), one = all (1.0f), minus = all (-1.0f), none = all (0.0f), slower = all (-40.0f / t.rate);
-    const bool opening = s.t < 1024;
+    const bool opening = (float) s.t < kickOpens * t.rate;
     const F grows = all (1.0f / (0.0036f * t.rate)), before = all (-starts);
     alignas (16) float x[frames];
     F sum = none;
@@ -348,8 +356,8 @@ inline void tuneKick (Tuning& t, const Knobs& k)
         if (opening) y = mul (y, clamp (mul (add (now, before), grows), none, one));
         store (x + i, y), sum = add (sum, y);
     }
-    // A clipped wave droops to the middle, as through a capacitor.
-    if (t.g[0] > 1.0f) couple (s, t, x, sum);
+    // A clipped wave droops to the middle, as through a capacitor. (DRIVE turned down: what the capacitor held runs out.)
+    if (t.g[0] > 1.0f || std::fabs (s.offset) > gone) couple (s, t, x, sum);
     else store4 (s.out, x);
     for (uint32_t i = 0; i < frames; i += 4)
         store (s.out + i, mul (load (s.out + i), amp.next()));
@@ -360,6 +368,7 @@ inline void tuneKick (Tuning& t, const Knobs& k)
         for (uint32_t i = 0; i < frames; i += 4) store (s.out + i, mulAdd (load (s.out + i), mul (noise (seeds), burst.next()), level));
         first (&s.env[3], burst.v);
     }
+    else unheard (s, t, 3);
     if (click > 0.0f && s.env[2] * 120.0f > gone)
     {
         Fall over (s, t, 2);
@@ -373,11 +382,12 @@ inline void tuneKick (Tuning& t, const Knobs& k)
         s.ph[1] += frames * (uint32_t) t.inc[1];
         first (&s.env[2], over.v);
     }
+    else unheard (s, t, 2);
     store (s.seeds, seeds);
     alignas (16) uint32_t p[4];
     store (p, at), s.ph[0] = p[0];
     first (&s.env[0], amp.v), first (&s.env[1], ramp.v), first (&s.env[4], harm.v);
-    s.done = s.env[0] < gone && (dirt <= 0.0f || s.env[3] < gone) && (click <= 0.0f || s.env[2] * 120.0f < gone) && s.t > 1024;
+    s.done = s.env[0] < gone && (dirt <= 0.0f || s.env[3] < gone) && (click <= 0.0f || s.env[2] * 120.0f < gone) && ! opening;
 }
 
 // --- SNARE ----------------------------------------------------------------------------------------------------------
@@ -467,6 +477,7 @@ inline void tuneClap (Tuning& t, const Knobs& k)
         }
     else
     {
+        if (s.env[0] > 0.0f) s.env[1] = s.env[2] = s.env[0], s.env[0] = 0.0f; // BURSTS turned down: that was the last hand
         Fall tail (s, t, 1), end (s, t, 2);
         for (uint32_t i = 0; i < frames; i += 4) store (hands + i, tail.next()), store (far + i, end.next());
         first (&s.env[1], tail.v), first (&s.env[2], end.v);
@@ -502,7 +513,7 @@ inline void tuneHat (Tuning& t, const Knobs& k)
     const float shift = k.v[3] * (1.0f / 4355.6f);
     t.filter (0, high, 3435.0f * shift, 1.24f, 1.0f);
     t.filter (1, high, 880.0f * shift, 0.29f, 1.0f);
-    t.filter (2, low, 9830.0f * std::sqrt (shift), 3.15f - 1.6f * std::max (0.0f, shift - 1.0f), 1.0f);
+    t.filter (2, low, 9830.0f * std::sqrt (shift), std::max (0.5f, 3.15f - 1.6f * std::max (0.0f, shift - 1.0f)), 1.0f);
     t.filter (3, low, 17000.0f, 0.8f, 1.0f);
     t.g[0] = 0.165f * (1.0f - k.v[5]), t.g[1] = 0.5f * k.v[5];
 }
@@ -640,6 +651,7 @@ inline void tuneFm (Tuning& t, const Knobs& k)
         store (s.seeds, seeds);
         first (&s.env[5], air.v);
     }
+    else unheard (s, t, 5);
     alignas (16) uint32_t p[4];
     store (p, at), s.ph[0] = p[0];
     store (p, at2), s.ph[1] = p[0];
@@ -720,6 +732,7 @@ inline void tuneKick (Tuning& t, const Knobs& k)
             store (x + i, mulAdd (load (x + i), tick.next(), all (2.0f * click)));
         first (&s.env[3], tick.v);
     }
+    else unheard (s, t, 3);
     const F in = all (t.g[0]), makeup = all (t.g[1]), lean = all (t.g[2]), level = all (t.g[3]);
     F sum = all (0.0f);
     for (uint32_t i = 0; i < frames; i += 4)
@@ -835,6 +848,7 @@ inline void tuneClap (Tuning& t, const Knobs& k)
         }
     else
     {
+        if (s.env[0] > 0.0f) s.env[1] = s.env[2] = s.env[0], s.env[0] = 0.0f; // BURSTS turned down: that was the last hand
         Fall gap (s, t, 0), tail (s, t, 1), end (s, t, 2), slap (s, t, 3);
         for (uint32_t i = 0; i < frames; i += 4)
             store (hands + i, mulAdd (add (gap.next(), slap.next()), ending (shoulder (tail.next(), 1.4f), drumEnds), all (0.6f))), store (far + i, end.next());
@@ -1007,7 +1021,7 @@ inline void tuneFm (Tuning& t, const Knobs& k)
     t.filter (2, low, 1000.0f, 0.7f, 0.0f), t.filter (3, low, 1000.0f, 0.7f, 0.0f);
     t.g[4] = coupling (5.0f, t.rate);
 }
-[[gnu::noinline]] inline void fmDrum (State& s, const Tuning& t, const Knobs& k)
+[[gnu::noinline]] inline void fmHit (State& s, const Tuning& t, const Knobs& k)
 {
     if (s.t == 0) s.ph[0] = 0x1999999au, s.ph[1] = (uint32_t) (0.4f * dsp::cycle * t.g[5]);
     alignas (16) float x[fast];
@@ -1048,6 +1062,7 @@ inline void tuneFm (Tuning& t, const Knobs& k)
         store (s.seeds, seeds);
         first (&s.env[5], air.v);
     }
+    else unheard (s, t, 5);
     const F in = all (t.g[2]), makeup = all (t.g[3]), lean = all (0.22f + 0.13f * kicks), level = all (dsp::softClip (0.22f + 0.13f * kicks));
     F sum = all (0.0f);
     for (uint32_t i = 0; i < frames; i += 4)
@@ -1061,6 +1076,14 @@ inline void tuneFm (Tuning& t, const Knobs& k)
     store (p, at2), s.ph[1] = p[0];
     first (&s.env[0], amp.v), first (&s.env[1], ramp.v), first (&s.env[2], crack.v), first (&s.env[3], index.v);
     s.done = (1.0f + 1.3f * kicks) * s.env[0] < drumEnds && std::fabs (s.offset) < gone;
+}
+
+// Keep the extra tail check outside the oscillator loop's function. Folding it
+// into fmHit changes multiply-add rounding on the MPC even with NOISE at zero.
+inline void fmDrum (State& s, const Tuning& t, const Knobs& k)
+{
+    fmHit (s, t, k);
+    if (s.done && 1.4f * k.v[7] * s.env[5] >= gone) s.done = false;
 }
 } // namespace ar
 

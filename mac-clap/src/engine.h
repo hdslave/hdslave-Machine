@@ -209,7 +209,7 @@ public:
     void noteOn (int key, float vel, int32_t noteId = -1)
     {
         if (key < 0 || key > 127) return;
-        vel = vel < 0.0f ? 0.0f : vel > 1.0f ? 1.0f : vel;
+        vel = vel > 1.0f ? 1.0f : vel >= 0.0f ? vel : 0.0f; // (0 for what is not a number too)
         const uint8_t kind = machineKind();
         if (kind == kit)
         {
@@ -451,9 +451,9 @@ private:
         const auto a = &to - voices, b = &from - voices;
         to = from;
         noteIds[a] = noteIds[b];
-        if (from.kind == fmTone || from.engine != drums::v1) finishStates[a] = finishStates[b];
-        if (from.kind == fmTone) fmStates[a] = fmStates[b];
-        if (from.engine != drums::v1 && from.kind <= efm) drumStates[a] = drumStates[b];
+        if (from.engine != drums::v1) finishStates[a] = finishStates[b];
+        if (from.engine != drums::v1 && from.kind == fmTone) fmStates[a] = fmStates[b];
+        if (from.engine != drums::v1 && from.kind <= efm && from.kind != fmTone) drumStates[a] = drumStates[b];
         if (from.engine != drums::v1 && from.kind > efm)
         {
             toneStates[a] = toneStates[b];
@@ -503,9 +503,9 @@ private:
         Patch& patch = slot >= 0 ? slots[slot] : main;
         fillPatch (patch, kind, slot, dataDestNow, dataOffsetNow);
         if (slot >= 0) fillSlotMix ((uint32_t) slot);
-        // A note plays out on the ENGINE it was struck with (FM TONE's can change under it).
-        voice.engine = kind == fmTone ? (uint8_t) drums::v1 : (uint8_t) patch.v[engineOf (kind)];
-        if (voice.engine != drums::v1 && kind <= efm) drumStates[&voice - voices].start (voice.noise.s);
+        // A note plays out on the ENGINE it was struck with.
+        voice.engine = (uint8_t) patch.v[engineOf (kind)];
+        if (voice.engine != drums::v1 && kind <= efm && kind != fmTone) drumStates[&voice - voices].start (voice.noise.s);
         if (voice.engine != drums::v1 && kind > efm) toneStates[&voice - voices].begin (voice.noise.s, vel, key, firstKey (voice));
         if (kind == gendy) // a sine over its POINTS to start from, so the first cycles are a tone with no offset
         {
@@ -647,19 +647,18 @@ private:
         const Patch& patch = voice.owns ? voice.own : voice.slot >= 0 ? slots[voice.slot] : main;
         const bool slow = boundary || voice.fresh; // where the slower changes happen: the grid, or the voice's start
         float buf[sub];
-        bool machineDone = false, driven = false; // driven: DRIVE is in its sound already
+        bool machineDone = false;
+        const bool second = voice.engine != drums::v1, fm2 = second && voice.kind == fmTone; // (its DRIVE is in its sound already)
         if (patch.kind != voice.kind) // its sound is another machine's now (never expected): silent, and gone
         {
             if (subEnd) voice.on = false;
             return;
         }
-        if (voice.engine != drums::v1) machineDone = voice.kind <= efm ? renderDrum (voice, patch, buf, n) : renderTone (voice, patch, buf, n);
+        if (fm2) renderFm2 (voice, patch, buf, n, slow, at);
+        else if (second) machineDone = voice.kind <= efm ? renderDrum (voice, patch, buf, n) : renderTone (voice, patch, buf, n);
         else switch (voice.kind)
         {
-            case fmTone:
-                if (patch.v[9] > 0.0f) renderFm2 (voice, patch, buf, n, slow, at), driven = true;
-                else renderFm (voice, patch, buf, n, slow);
-                break;
+            case fmTone: renderFm (voice, patch, buf, n, slow); break;
             case bd: machineDone = renderBd (voice, patch, buf, n); break;
             case sd: machineDone = renderSd (voice, patch, buf, n); break;
             case cp: machineDone = renderCp (voice, patch, buf, n); break;
@@ -680,9 +679,9 @@ private:
         for (uint32_t i = 0; i < n && voice.fadeIn > 0; ++i, --voice.fadeIn)
             buf[i] *= (float) (voice.fadeInLen - voice.fadeIn + 1) / (float) voice.fadeInLen;
 
-        if (voice.engine != drums::v1 || driven)
+        if (second)
         {
-            settle (voice, finishVoice (voice, patch, buf, left, right, n, boundary, subEnd, at, ! driven), machineDone, subEnd);
+            settle (voice, finishVoice (voice, patch, buf, left, right, n, boundary, subEnd, at, ! fm2), machineDone, subEnd);
             return;
         }
 
@@ -873,35 +872,41 @@ private:
         if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);
         if (slow)
         {
-            const float hz = voice.noteHz * pitchRatio, detune = fm::detuneRatio (p.knob[5]);
-            const float ratio[4] = { p.v[1], p.v[2] + detune, p.v[3], p.v[8] - detune };
-            for (int k = 0; k < 4; ++k) voice.fmInc[k] = dsp::step (hz * ratio[k], 0.5f * invRate);
             if (mixFor != p.knob[7])
             {
                 mixFor = p.knob[7];
                 mixX = mixFor < 1.0f ? std::cos (mixFor * 0.5f * dsp::pi) * fm::outLevel : 0.0f; // none at the end, not nearly
                 mixY = std::sin (mixFor * 0.5f * dsp::pi) * fm::outLevel;
             }
-            const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
-            if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);
-            const float hzs[4] = { hz * ratio[0], hz * ratio[1], hz * ratio[2], hz * ratio[3] };
-            const float busyC = p.v[4] < 0.0f ? harmBusy : 1.0f, busyA = p.v[4] > 0.0f ? harmBusy : 1.0f;
-            const float busy[4] = { busyC, busyA, busyA, 1.0f };
-            float depth[3], keep[3];
-            for (int k = 0; k < 3; ++k)
+            const float hz = voice.noteHz * pitchRatio;
+            const float key[] { hz, p.v[1], p.v[2], p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
+                                fmLevels[0], fmLevels[1], fmLevels[2] };
+            const float a = voice.fmStage[0] == 0 ? 1.0f : voice.e[0], b = voice.fmStage[1] == 0 ? 1.0f : voice.e[1];
+            if (! fm::tuned (state, key, a, b))
             {
-                const int env = k > 0;
-                depth[k] = fmLevels[k] * set.index * 2.0f * dsp::pi * (voice.fmStage[env] == 0 ? 1.0f : voice.e[env]);
+                std::memcpy (state.tuning, key, sizeof (key));
+                state.bound[0] = a, state.bound[1] = b;
+                const float detune = fm::detuneRatio (p.knob[5]);
+                const float hzs[] { hz * p.v[1], hz * (p.v[2] + detune), hz * p.v[3], hz * (p.v[8] - detune) };
+                for (int k = 0; k < 4; ++k) voice.fmInc[k] = dsp::step (hzs[k], 0.5f * invRate);
+                const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
+                if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);
+                const float busyC = p.v[4] < 0.0f ? harmBusy : 1.0f, busyA = p.v[4] > 0.0f ? harmBusy : 1.0f;
+                const float busy[] { busyC, busyA, busyA, 1.0f };
+                float depth[3], keep[3];
+                for (int k = 0; k < 3; ++k) depth[k] = fmLevels[k] * set.index * 2.0f * dsp::pi * state.bound[k > 0];
+                state.unrestricted = fm::contain (fm::algorithms[set.algorithm], hzs, busy, feedTurns * 2.0f * dsp::pi,
+                                                  depth, fm::fastest * rate, keep);
+                for (int k = 0; k < 3; ++k) state.depthAtFull[k] = fmLevels[k] * set.index * fm::phaseUnit * keep[k];
             }
-            fm::contain (fm::algorithms[set.algorithm], hzs, busy, feedTurns * 2.0f * dsp::pi, depth, fm::fastest * rate, keep);
-            for (int k = 0; k < 3; ++k) depth[k] = fmLevels[k] * set.index * fm::phaseUnit * keep[k];
-            fm::begin (state, shape, depth, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
+            fm::drive (state, driving, driveGain, driveMakeup, voice.fresh);
+            fm::begin (state, shape, state.depthAtFull, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
         }
         for (int k = 0; k < 4; ++k) set.inc[k] = voice.fmInc[k];
         const float harm = p.v[4];
         if (harm != 0.0f) (harm < 0.0f ? set.carrier : set.modulator) = fmWave.get (std::fabs (harm) * (float) (fm::waveCount - 1));
+        set.partials = harm < 0.0f ? fm::partialsLeft ((float) set.inc[0] * (2.0f / 4294967296.0f)) : 1.0f;
         set.feedback = feedTurns;
-        set.driving = driving, set.driveGain = driveGain, set.driveMakeup = driveMakeup;
         fm::render (state, set, shape, voice.ph, voice.e, voice.fmStage, out, n, at, dcCoef);
     }
 

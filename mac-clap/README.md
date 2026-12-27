@@ -9,7 +9,9 @@ Separate desktop CLAP build of **hdslave Machine** for **FL Studio** (2024+) and
 
 The next version also takes the machine names and emblems of the MPC build's 0.2.4, FM TONE's second engine from its
 0.2.5, the drums' MD and AR engines with Kit Chrome and Kit Ember from its 0.2.6, and the other machines' second engine from its
-0.2.7. Projects saved before them sound the same.
+0.2.7. It includes the 0.2.8 voice fixes and FM and MALLET optimizations. Double-clicking a Data control now resets it
+for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
+switch load on V1. The desktop version number stays at 0.1.6 for this development build.
 
 After 0.1.6, for the next version: a preset or a project loaded while notes sound makes no click (the MPC build's 0.2.3
 fix); a panel edit or a learned controller, with a value the host sets later in the same block for that parameter, no
