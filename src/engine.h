@@ -1345,9 +1345,9 @@ private:
     void renderFm2 (Voice& voice, const Patch& p, float* out, uint32_t n, bool slow, uint32_t at)
     {
         fm::State& state = fmStates[&voice - voices];
-        const fm::Envelopes shape { fmAtk, fmDec, fmEnd };
         fm::Settings set;
         set.algorithm = std::min (7, std::max (0, (int) p.v[0] - 1));
+        const fm::Envelopes shape { fmAtk, fmDec, fmEnd, set.algorithm == 6 };
         set.index = fm::indexTurns * (0.6f + 0.4f * voice.velocity);
         if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);
         if (slow)

@@ -12,7 +12,9 @@ The next version also takes the machine names and emblems of the MPC build's 0.2
 0.2.7. It includes the 0.2.8 voice fixes and FM and MALLET optimizations. The 0.2.9 FM TONE V2
 level curve and midrange feedback also apply to saved V2 sounds. The 0.2.10 changes route B1 to Y in
 algorithm 4, apply the B envelope to both B operators in 7, separate audible level from modulation depth
-in 7 and 8, and raise B2 with DETUNE.
+in 7 and 8, and raise B2 with DETUNE. The 0.2.11 changes extend the A and B decays in 7 and
+let those layers ring even with modulation at zero. FM Bell now loads with VOLUME at −18.5 dB
+for eight-note chords. Saved projects keep their own volume.
 Double-clicking a Data control now resets it
 for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
 switch load on V1. The desktop version number stays at 0.1.6 for this development build.

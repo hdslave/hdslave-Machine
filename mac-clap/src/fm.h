@@ -113,7 +113,7 @@ struct Algorithm
 {
     uint8_t mods[4];   // the operators (bits) that modulate C, A, B1 and B2
     uint8_t direct[2]; // heard in X and in Y at a steady level
-    uint8_t shaped[2]; // heard in X and in Y through their own envelope and level
+    uint8_t shaped[2]; // heard in X and in Y through their envelope
     Op feedback;       // the operator that also modulates itself
     bool first;        // A is worked out before the Bs, which it modulates
 
@@ -336,6 +336,16 @@ struct Envelopes
     const float* attack;
     const float* decay;
     const float* end;
+    bool paired; // algorithm 7 taps both operator envelopes before the modulation levels
+
+    float fall (int k) const
+    {
+        if (! paired) return decay[k];
+        // The audible A layer rings longer than the B pair. Scale the distance
+        // moved toward END each frame, on both the exact and ramp paths.
+        const float rate = k == 0 ? 0.375f : 0.625f;
+        return 1.0f - rate * (1.0f - decay[k]);
+    }
 };
 
 constexpr uint32_t most = 32;             // frames in a call at most
@@ -423,17 +433,27 @@ inline void readWave (float* out, const uint32_t* p, const float* wave, uint32_t
 }
 // The operator that modulates itself, from the mean of its outputs two and three back. The one just before would leave
 // nothing to work out side by side; this way two samples go at once, for the same saw. `past`: its last four.
-inline void looped (float* out, const uint32_t* p, const float* wave, const float* depth, float* past, uint32_t n)
+// Only algorithm 5 can modulate the loop with another operator. For an
+// independent loop, advance the two phases here and broadcast fixed feedback.
+enum class Feedback { constant, moving, modulated };
+template <Feedback mode>
+inline void looped (float* out, const float* wave, float* past, uint32_t n, uint32_t start, uint32_t inc, float gain,
+                    const uint32_t* p = nullptr, const float* depth = nullptr)
 {
+    constexpr bool independent = mode != Feedback::modulated, fixed = mode == Feedback::constant;
     constexpr int below = 32 - waveBits;
 #if defined(__ARM_NEON)
+    uint32x2_t pos = vset_lane_u32 (start + inc, vdup_n_u32 (start), 1);
     float32x2_t before = vld1_f32 (past), last = vld1_f32 (past + 2);
     const uint32x2_t mask = vdup_n_u32 ((1u << below) - 1);
     for (uint32_t i = 0; i < n; i += 2)
     {
+        const uint32x2_t base = independent ? pos : vld1_u32 (p + i);
+        const float32x2_t amount = fixed ? vdup_n_f32 (gain) : vld1_f32 (depth + i);
+        if constexpr (independent) pos = vadd_u32 (pos, vdup_n_u32 (2 * inc));
         const float32x2_t sum = vadd_f32 (last, vext_f32 (before, last, 1));
-        const int32x2_t bend = vshl_n_s32 (vcvt_s32_f32 (vmul_f32 (vld1_f32 (depth + i), sum)), 8);
-        const uint32x2_t a = vadd_u32 (vld1_u32 (p + i), vreinterpret_u32_s32 (bend)), index = vshr_n_u32 (a, below);
+        const int32x2_t bend = vshl_n_s32 (vcvt_s32_f32 (vmul_f32 (amount, sum)), 8);
+        const uint32x2_t a = vadd_u32 (base, vreinterpret_u32_s32 (bend)), index = vshr_n_u32 (a, below);
         const float32x2_t t = vcvt_n_f32_u32 (vand_u32 (a, mask), below);
         const float32x2x2_t two = vuzp_f32 (vld1_f32 (wave + vget_lane_u32 (index, 0)), vld1_f32 (wave + vget_lane_u32 (index, 1)));
         before = last;
@@ -445,7 +465,9 @@ inline void looped (float* out, const uint32_t* p, const float* wave, const floa
     float y[4] = { past[0], past[1], past[2], past[3] };
     for (uint32_t i = 0; i < n; ++i)
     {
-        const uint32_t phase = p[i] + ((uint32_t) (int32_t) (depth[i] * (y[2] + y[1])) << 8);
+        const uint32_t base = independent ? start + inc * i : p[i];
+        const float amount = fixed ? gain : depth[i];
+        const uint32_t phase = base + ((uint32_t) (int32_t) (amount * (y[2] + y[1])) << 8);
         const float* at = wave + (phase >> below);
         const float t = (float) (int32_t) (phase & ((1u << below) - 1)) * (1.0f / (float) (1u << below));
         y[0] = y[1], y[1] = y[2], y[2] = y[3];
@@ -540,7 +562,7 @@ inline void begin (State& s, const Envelopes& shape, float x, float y, float* en
             continue;
         }
         if (fresh) s.ramps = false;
-        float keeps = shape.decay[k];
+        float keeps = shape.fall (k);
         for (int twice = 0; twice < 5; ++twice) keeps *= keeps; // across 32
         const float to = stage[k] == 0 ? env[k] + whole * shape.attack[k] : shape.end[k] + (env[k] - shape.end[k]) * keeps;
         s.ramps = s.ramps && (stage[k] == 0 ? to < 1.0f : keeps > slowest);
@@ -595,7 +617,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     if (exact)
         for (int k = 0; k < 2; ++k)
         {
-            const float attack = shape.attack[k], decay = shape.decay[k], end = shape.end[k];
+            const float attack = shape.attack[k], decay = shape.fall (k), end = shape.end[k];
             float e = env[k];
             uint32_t i = 0;
             for (; i < n && stage[k] == 0; ++i)
@@ -648,7 +670,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     uint8_t heard = path.direct;
     if (path.shaped)
         for (int k = A; k <= B2; ++k)
-            if ((path.shaped >> k & 1) && (s.previous[k - 1].audible || s.level[k - 1].audible)
+            if ((path.shaped >> k & 1) && (shape.paired || s.previous[k - 1].audible || s.level[k - 1].audible)
                 && (exact || ! s.env[k != A].still()))
                 heard |= (uint8_t) (1u << k);
     alignas (16) float wave[4][fast];
@@ -684,15 +706,23 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             continue;
         }
         alignas (16) uint32_t p[fast];
-        run (phase, inc, by, sources, depths, at, count, [&p] (uint32_t i, U a, U b) { store (p + i, a), store (p + i + 4, b); });
+        if (! loops || sources)
+            run (phase, inc, by, sources, depths, at, count, [&p] (uint32_t i, U a, U b) { store (p + i, a), store (p + i + 4, b); });
         if (loops)
         {
-            // It comes back from after the envelope, so the edge it adds dies away with the note.
-            alignas (16) float back[fast];
-            const float full = set.feedback * 0.5f * phaseUnit;
+            // Feed back after the envelope so the edge fades with the note.
             const Ramp& e = s.env[op != A];
-            travel (back, exact ? Ramp { full, full } : Ramp { full * e.from, full * e.to }, exact ? level[op != A] : nullptr);
-            looped (o, p, table != nullptr ? table : waveTables.v[0], back, s.loop, 2 * n);
+            const float full = set.feedback * 0.5f * phaseUnit;
+            const float* loopWave = table != nullptr ? table : waveTables.v[0];
+            if (! sources && ! exact && e.steady())
+                looped<Feedback::constant> (o, loopWave, s.loop, 2 * n, phase, inc, full * e.from);
+            else
+            {
+                alignas (16) float back[fast];
+                travel (back, exact ? Ramp { full, full } : Ramp { full * e.from, full * e.to }, exact ? level[op != A] : nullptr);
+                if (sources) looped<Feedback::modulated> (o, loopWave, s.loop, 2 * n, 0, 0, 0.0f, p, back);
+                else looped<Feedback::moving> (o, loopWave, s.loop, 2 * n, phase, inc, 0.0f, nullptr, back);
+            }
             for (uint32_t i = 2 * n; i < count; ++i) o[i] = 0.0f;
         }
         else readWave (o, p, table, count);
@@ -704,8 +734,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             }
     }
 
-    // X and Y: each operator's part at a steady gain where nothing moves, else through the gain's ramp and, where the
-    // algorithm says so, its own level.
+    // X and Y: fixed carriers first, followed by moving and enveloped outputs.
     alignas (16) float sum[fast];
     const float* steady[4];
     float gains[4];
@@ -743,25 +772,25 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             if (moving >> k & 1)
                 for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (load (sum + i), mul (load (x + i), share), load (gain + i)));
         }
-        for (int k = A; k <= B2; ++k)
-            if ((route.shaped[side] & heard) >> k & 1)
-            {
-                // Interpolate the audible level independently of FM depth on the
-                // same grid as MIX, following a fast envelope sample by sample.
-                const float* x = wave[k];
-                const int b = k != A;
-                Ramp tap { mix.from * s.previous[k - 1].audible, mix.to * s.level[k - 1].audible };
-                if (! exact) tap.from *= s.env[b].from, tap.to *= s.env[b].to;
-                if (! exact && tap.steady())
-                {
-                    for (uint32_t i = 0; i < count; i += 4)
-                        store (sum + i, mulAdd (load (sum + i), load (x + i), all (tap.to)));
-                    continue;
-                }
-                travel (gain, tap, exact ? level[b] : nullptr);
-                for (uint32_t i = 0; i < count; i += 4)
-                    store (sum + i, mulAdd (load (sum + i), load (x + i), load (gain + i)));
-            }
+        // In 7, LEV controls how hard A drives C and B2 drives B1. The taps
+        // go straight from the envelopes to X and Y. Both Bs share one gain.
+        const uint8_t taps = route.shaped[side] & heard;
+        if (! taps) continue;
+        const bool pair = taps == (bit (B1) | bit (B2));
+        const Op k = (taps & bit (A)) ? A : (taps & bit (B1)) ? B1 : B2;
+        const int b = k != A;
+        const float balance = pair ? 0.70710678f : 1.0f;
+        Ramp tap = shape.paired ? Ramp { mix.from * balance, mix.to * balance }
+                                : Ramp { mix.from * s.previous[k - 1].audible, mix.to * s.level[k - 1].audible };
+        if (! exact) tap.from *= s.env[b].from, tap.to *= s.env[b].to;
+        const bool fixed = ! exact && tap.steady();
+        if (! fixed) travel (gain, tap, exact ? level[b] : nullptr);
+        for (uint32_t i = 0; i < count; i += 4)
+        {
+            const F sample = load (wave[k] + i);
+            const F signal = pair ? add (sample, load (wave[B2] + i)) : sample;
+            store (sum + i, mulAdd (load (sum + i), signal, fixed ? all (tap.to) : load (gain + i)));
+        }
     }
     if (s.driving || s.turns)
     {

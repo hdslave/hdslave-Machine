@@ -44,7 +44,7 @@ constexpr PresetValue fmBell[] = {
     { dataF, 0.35f }, { dataH, 0.35f },
     { fmADecay, sec (2.2f) }, { fmAEnd, 0.0f }, { fmALevel, 0.5f },
     { fmBDecay, sec (0.7f) }, { fmBEnd, 0.0f }, { fmBLevel, 0.5f },
-    { ampDecay, sec (4.0f) }, { ampRelease, sec (1.6f) },
+    { ampDecay, sec (4.0f) }, { ampRelease, sec (1.6f) }, { volume, 0.2586f }, // VOLUME -18.5 dB for eight bells
 };
 constexpr PresetValue fmBass[] = {
     // C a short saw, bent by A with some feedback and by a click from B1.

@@ -808,19 +808,51 @@ void fmEngines()
         CHECK (a[352] > 0.01 && a[64] < a[352] * 0.001);
     }
     // With both modulation levels at zero, Y still carries B1 in 4 and A in 5.
-    // In 7 both Bs follow the envelope, so the same setting must be silent.
-    for (int route : { 4, 5, 7 })
+    for (int route : { 4, 5 })
     {
         Instance m;
         m.setup (pureSine);
         m.setup ({ { "Data A", (route - 1) / 7.0 }, { "Data H", 1.0 }, { "Data C", 6.0 / 22.0 }, { "Data D", 3.0 / 22.0 } });
         m.render (0.4, { { 0, At::on, 69, 1.0 } }, l, r);
         const auto a = bins (l, 12000);
-        if (route == 7) CHECK (peak (l, 0) < 1e-6);
-        else if (route == 4) CHECK (a[11] > 0.01 && a[22] < 1e-5);
+        if (route == 4) CHECK (a[11] > 0.01 && a[22] < 1e-5);
         else CHECK (a[22] > 0.01 && a[11] < 1e-5);
     }
-    // Only B1 is up. Each of the two audible B1 taps should halve in amplitude
+    // In 7, LEV at zero removes FM but keeps A beside C and the pair of Bs on Y.
+    // Check the two slopes halfway through a 500 ms decay, against held notes.
+    for (bool y : { false, true })
+    {
+        double level[2] {};
+        for (int held = 0; held < 2; ++held)
+        {
+            Instance m;
+            m.setup (pureSine);
+            const double decay = std::log (1001.0) / std::log (20000.0);
+            m.setup ({ { "Data A", 6.0 / 7.0 }, { "Data H", y ? 1.0 : 0.0 },
+                       { "Data B", 3.0 / 22.0 }, { "Data C", 6.0 / 22.0 }, { "Data D", 3.0 / 22.0 }, { "Data I", 6.0 / 22.0 },
+                       { "FM A Attack", 0.0 }, { "FM A Decay", decay }, { "FM A End", (double) held },
+                       { "FM B Attack", 0.0 }, { "FM B Decay", decay }, { "FM B End", (double) held } });
+            m.render (0.4, { { 0, At::on, 69, 1.0 } }, l, r);
+            const auto a = bins (l, 11400);
+            if (held) CHECK (a[11] > 0.01 && std::fabs (a[22] / a[11] - 1.0) < 0.02);
+            level[held] = a[22];
+        }
+        CHECK (std::fabs (level[0] / level[1] - (y ? 0.116 : 0.274)) < 0.01);
+    }
+    // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.
+    for (int rate : { 44100, 48000 })
+        for (bool cluster : { false, true })
+        {
+            Instance m (rate);
+            CHECK (m.loadPreset ("fm-bell"));
+            std::vector<At> notes;
+            int key = rate == 44100 ? 80 : 84;
+            for (int k : { 48, 52, 55, 59, 62, 65, 69, 72 })
+                notes.push_back ({ 0, At::on, cluster ? key++ : k, 1.0 });
+            m.render (1.2, notes, l, r, 64);
+            CHECK (peak (l) > 0.1 && peak (l) < 0.9 && peak (r) > 0.1 && peak (r) < 0.9);
+        }
+    // B1 should halve in amplitude
     // at half envelope on either envelope path, with no steady tone underneath.
     for (int route : { 7, 8 })
         for (bool fast : { false, true })

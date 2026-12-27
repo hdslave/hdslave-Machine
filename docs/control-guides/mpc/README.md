@@ -54,7 +54,11 @@ Push to edit. Minus and Plus jump between groups. Each machine supplies its own 
 | RATIO B2 (0.2.5) | Tune operator B2 relative to the played pitch. |
 | ENGINE (0.2.5) | V2 is the current sound. V1 is the one up to 0.2.4, which older projects keep. |
 
-From 0.2.10, V2 takes Y from B1 in algorithm 4. In algorithm 7, both B operators follow the B envelope. In 7 and 8, an operator heard through its envelope can stay audible at lower levels. Check saved V2 sounds with **MIX** toward Y. Raise **FM A End** a little for a brighter decay. The bottom half of **DETUNE** gives finer control over slow beating. **FDBK** adds more edge near its midpoint.
+V2 takes Y from B1 in algorithm 4. In 0.2.11, algorithm 7 lets A and both B operators ring even with **FM A Level** or **FM B Level** at zero. Those controls set modulation depth. Turn **MIX** to X to hear A with C, or to Y to hear both Bs. Set the corresponding **End** to zero and lower **Decay** for a shorter note. A rings longer than B at the same setting.
+
+The bottom half of **DETUNE** gives finer control over slow beating. **FDBK** adds more edge near its midpoint.
+
+Check levels on saved V2 patches that use 7. **FM Bell** now loads with **VOLUME** at −18.5 dB to leave room for chords. Solo notes will be quieter. Saved projects keep their volume.
 
 **FM envelopes and shared voice controls**
 
