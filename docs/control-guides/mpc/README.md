@@ -54,7 +54,7 @@ Push to edit. Minus and Plus jump between groups. Each machine supplies its own 
 | RATIO B2 (0.2.5) | Tune operator B2 relative to the played pitch. |
 | ENGINE (0.2.5) | V2 is the current sound. V1 is the one up to 0.2.4, which older projects keep. |
 
-V2 takes Y from B1 in algorithm 4. In 0.2.11, algorithm 7 lets A and both B operators ring even with **FM A Level** or **FM B Level** at zero. Those controls set modulation depth. Turn **MIX** to X to hear A with C, or to Y to hear both Bs. Set the corresponding **End** to zero and lower **Decay** for a shorter note. A rings longer than B at the same setting.
+V2 takes Y from B1 in algorithm 4. Since 0.2.11, algorithm 7 lets A and both B operators ring even with **FM A Level** or **FM B Level** at zero. Those controls set modulation depth. Turn **MIX** to X to hear A with C, or to Y to hear both Bs. Set the corresponding **End** to zero and lower **Decay** for a shorter note. A rings longer than B at the same setting. In 0.2.12 the layers start quieter and fade gently at first, then more quickly. Raise **End** to keep a layer audible.
 
 The bottom half of **DETUNE** gives finer control over slow beating. **FDBK** adds more edge near its midpoint.
 

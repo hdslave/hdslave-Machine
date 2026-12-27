@@ -1,6 +1,6 @@
 preset-default 293a82171132b545
 preset-fm-keys cb7dbca90e11bdd1
-preset-fm-bell 567253e7a819efcd
+preset-fm-bell f7c9e196840428e5
 preset-fm-bass eeb6f2b3106c40e9
 preset-fm-pad 99637d3b9773fdb9
 preset-acid-fm 04327a092092ba31
@@ -21,7 +21,7 @@ algorithm-3 d8c0089f5e7d7b4d
 algorithm-4 1cafcec2653b1229
 algorithm-5 02d9158d6cec91bd
 algorithm-6 2a739a9142852f31
-algorithm-7 6ac50efcad5f8005
+algorithm-7 40f4a38d11322b2d
 algorithm-8 d95e8169946defbd
 machine-1 d44f4bdc04990c3d
 machine-2 ae02ad93631c2675

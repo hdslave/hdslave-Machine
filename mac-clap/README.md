@@ -14,7 +14,8 @@ level curve and midrange feedback also apply to saved V2 sounds. The 0.2.10 chan
 algorithm 4, apply the B envelope to both B operators in 7, separate audible level from modulation depth
 in 7 and 8, and raise B2 with DETUNE. The 0.2.11 changes extend the A and B decays in 7 and
 let those layers ring even with modulation at zero. FM Bell now loads with VOLUME at −18.5 dB
-for eight-note chords. Saved projects keep their own volume.
+for eight-note chords. Saved projects keep their own volume. The 0.2.12 changes lower the A and B
+outputs in algorithm 7 and give their decays a gentler start and a faster fall.
 Double-clicking a Data control now resets it
 for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
 switch load on V1. The desktop version number stays at 0.1.6 for this development build.

@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.11](#fm-tone-v2-decay-0211) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.12](#fm-tone-v2-decay-0212) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -277,3 +277,32 @@ The [0.2.10 workloads](#fm-tone-v2-routing-0210) now also cover the FM Bell pres
 Algorithm 7 mixes B1 and B2 before applying their common gain. An operator with feedback and no external modulation advances its phase in the feedback loop. When feedback depth stays constant, the loop also skips the array of repeated depths. A separate build with the new sound and the original feedback code matched the optimized build on all 186 fingerprints and all 30 workload hashes. Both stack layouts agreed on instruction counts and audio for all three builds.
 
 Compared with 0.2.10, mean, peak, worst pair and worst eight instruction counts fell for the held and decaying algorithm 7 tests and for FM Bell. The default and FM Keys used about 0.5% more instructions. Modeled instruction cache misses increased for both algorithm 7 cases. On the decaying chord the estimate rose from 7.9 to 22.9 per block. Check these and rapid note replacements on the unit before drawing timing conclusions.
+
+## FM TONE V2 decay (0.2.12)
+
+We compared `384188f` (0.2.11-sp16.1, SHA-256 `4e20526950090166d035a3369f3724534e587d232a7c340c40ff529e75341db0`) with 0.2.12-sp16.1 (`e2e94b9fd366aa68b07258ecae32aac8ec5597c20afe14c463caaff3808e7e8b`) under Cortex-A9 QEMU. Each pair goes from 0.2.11 to 0.2.12. Both stack layouts cover the same 145 consecutive 64-frame callbacks at 44.1 kHz. Peak pair is the largest sum of two consecutive callbacks. Cache columns are modeled mean misses per callback over both layouts. These counts cannot establish a physical deadline.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1D misses | L1I misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 61,940 → 62,212 | +0.4% | 61,940 → 62,212 | 123,880 → 124,424 | 2.3 → 5.3 | 2.3 → 2.3 |
+| FM Keys triad | 29,812 → 29,914 | +0.3% | 31,545 → 31,647 | 63,090 → 63,294 | 1.8 → 1.8 | 12.4 → 2.5 |
+| Eight busy voices | 91,206 → 91,334 | +0.1% | 91,215 → 91,343 | 182,421 → 182,677 | 18.0 → 9.7 | 22.6 → 8.7 |
+| Replace eight | 93,009 → 93,139 | +0.1% | 207,106 → 207,362 | 394,264 → 394,776 | 62.8 → 50.1 | 24.4 → 14.9 |
+| Replace twice | 93,350 → 93,481 | +0.1% | 258,132 → 258,516 | 445,290 → 445,930 | 25.4 → 16.5 | 24.8 → 11.2 |
+| Replace at frame 7 | 93,160 → 93,291 | +0.1% | 229,055 → 229,375 | 416,213 → 416,789 | 63.1 → 50.4 | 25.1 → 15.4 |
+| Repeated chords, panel open | 110,695 → 110,848 | +0.1% | 259,024 → 259,408 | 447,162 → 447,802 | 111.3 → 88.0 | 35.2 → 33.6 |
+| Same volume every frame | 98,465 → 98,620 | +0.2% | 1,143,698 → 1,147,794 | 1,234,917 → 1,239,141 | 19.9 → 10.9 | 23.4 → 9.7 |
+| Moving volume every frame | 98,492 → 98,647 | +0.2% | 1,143,698 → 1,147,794 | 1,238,885 → 1,243,109 | 19.9 → 11.0 | 23.6 → 9.9 |
+| Fast decay | 104,839 → 105,287 | +0.4% | 104,848 → 105,296 | 209,687 → 210,583 | 21.1 → 18.4 | 47.7 → 17.8 |
+| Fast decay, moving levels | 125,749 → 126,197 | +0.4% | 125,758 → 126,206 | 251,506 → 252,402 | 40.9 → 32.3 | 237.0 → 218.0 |
+| Algorithm 4, moving levels | 125,481 → 125,609 | +0.1% | 125,720 → 125,848 | 250,968 → 251,224 | 87.7 → 83.7 | 229.4 → 192.2 |
+| Algorithm 7 | 96,087 → 91,111 | −5.2% | 96,096 → 91,120 | 192,183 → 182,231 | 12.2 → 9.7 | 22.7 → 8.7 |
+| Strike every eight blocks | 127,313 → 127,490 | +0.1% | 230,458 → 230,778 | 417,841 → 418,417 | 136.7 → 114.2 | 43.7 → 30.3 |
+| FM Bell | 81,861 → 77,221 | −5.7% | 81,861 → 77,221 | 163,722 → 154,442 | 2.4 → 5.5 | 2.5 → 2.4 |
+| Algorithm 7, decaying | 105,479 → 100,839 | −4.4% | 105,488 → 100,848 | 210,967 → 201,687 | 12.0 → 9.8 | 22.9 → 8.8 |
+
+The [0.2.11 workloads](#fm-tone-v2-decay-0211) use eight notes in the last two rows. Algorithm 7, decaying, sets both END values to zero, with A DEC at 71% and B DEC at 81%. The held test keeps both END values at full level.
+
+With both outputs audible and MIX steady, algorithm 7 combines C, A and both Bs in one pass. Held envelopes skip the gain buffers. For a slow decay, the rate updates every 32 frames. Fast decays and turns use the per-frame path. Before the mixer optimization, the new curves took 96,151 instructions per held block and 105,943 per decaying block. Optimizing the mixer preserved all 186 fingerprints, the audio hashes of all 30 workloads and the samples in 48 stereo renders. Only algorithm 7 and FM Bell changed fingerprints against 0.2.11.
+
+The mean, peak, worst adjacent pair and worst run of eight all fell by about 5.2% on held algorithm 7, 4.4% during decay and 5.7% on FM Bell. Other FM means increased by less than 0.5%. The cache model shows lower instruction misses on both algorithm 7 cases and more data misses on FM Bell. Timing on the unit remains open.

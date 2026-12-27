@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.11-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.12-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -49,7 +49,7 @@ Try **1** to hear two modulation paths meet at C, then **8** to hear operators s
 | Feedback | Turns the looped operator into a saw around 40, and into noise from about 80. |
 | Engine | **V2** is the current sound. **V1** is FM Tone as it was up to 0.2.4. Changing Engine affects the next note. |
 
-Projects without an engine marker open on **V1**. On V2, algorithm 4 takes Y from B1. In algorithm 7, turn **Mix** to X to hear A alongside C, or to Y to hear both B operators. In 0.2.11, **Level** sets modulation depth. At zero the layers still ring. Set **End** to zero and shorten **Decay** to fade the selected layer sooner. A rings longer than B at the same setting.
+Projects without an engine marker open on **V1**. On V2, algorithm 4 takes Y from B1. In algorithm 7, turn **Mix** to X to hear A alongside C, or to Y to hear both B operators. Since 0.2.11, **Level** sets modulation depth. At zero the layers still ring. Set **End** to zero and shorten **Decay** to fade the selected layer sooner. A rings longer than B at the same setting. In 0.2.12 the layers start quieter and fade gently at first, then more quickly. Raise **End** to keep a layer audible.
 
 Check saved V2 sounds that use 7. For a brighter decay, raise **A End** a little. Turn **Detune** up gradually for faster beating. To soften the buzz around the middle of **Feedback**, turn it down.
 
@@ -131,7 +131,7 @@ On **MIX**, drag a vertical fader for level or the horizontal slider below it fo
 
 ## Leave room for peaks
 
-Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output at velocity 127. The FM Keys, FM Bell and Kit Chrome figures come from offline renders. The others come from the DriftOS host test. FM Keys in 0.2.11 peaked at +0.4 dBFS at its preset volume and −0.6 dBFS at the setting below. FM Bell now loads at −18.5 dB. Eight notes peaked at −2.85 dBFS. For saved sounds, check VOLUME manually. Solo notes are quieter at this setting.
+Machine has no limiter. Start with these **VOLUME** settings for loud patches, then check the mix with the other tracks playing. Each example stayed below 0 dBFS at the instrument output at velocity 127. The FM Keys, FM Bell and Kit Chrome figures come from offline renders. The others come from the DriftOS host test. FM Keys in 0.2.12 peaked at +0.4 dBFS at its preset volume and −0.6 dBFS at the setting below. FM Bell now loads at −18.5 dB. Eight notes peaked at −4.45 dBFS. For saved sounds, check VOLUME manually. Solo notes are quieter at this setting.
 
 | Preset | Played together | VOLUME |
 | --- | --- | ---: |

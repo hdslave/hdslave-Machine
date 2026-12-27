@@ -338,12 +338,12 @@ struct Envelopes
     const float* end;
     bool paired; // algorithm 7 taps both operator envelopes before the modulation levels
 
-    float fall (int k) const
+    float fall (int k, float level) const
     {
         if (! paired) return decay[k];
-        // The audible A layer rings longer than the B pair. Scale the distance
-        // moved toward END each frame, on both the exact and ramp paths.
-        const float rate = k == 0 ? 0.375f : 0.625f;
+        // In 7 the taps start near full level, then fall more quickly as
+        // they approach END. Keep the A shoulder longer than the B pair.
+        const float rate = k == 0 ? 0.75f * (1.0f - 0.9375f * level) : 1.0f - 0.875f * level;
         return 1.0f - rate * (1.0f - decay[k]);
     }
 };
@@ -562,10 +562,10 @@ inline void begin (State& s, const Envelopes& shape, float x, float y, float* en
             continue;
         }
         if (fresh) s.ramps = false;
-        float keeps = shape.fall (k);
+        float keeps = shape.fall (k, env[k]);
         for (int twice = 0; twice < 5; ++twice) keeps *= keeps; // across 32
         const float to = stage[k] == 0 ? env[k] + whole * shape.attack[k] : shape.end[k] + (env[k] - shape.end[k]) * keeps;
-        s.ramps = s.ramps && (stage[k] == 0 ? to < 1.0f : keeps > slowest);
+        s.ramps = s.ramps && (stage[k] == 0 ? to < 1.0f : keeps > slowest && (! shape.paired || shape.decay[k] > 0.99f));
         s.env[k] = { env[k], to };
     }
     if (s.ramps)
@@ -617,7 +617,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     if (exact)
         for (int k = 0; k < 2; ++k)
         {
-            const float attack = shape.attack[k], decay = shape.fall (k), end = shape.end[k];
+            const float attack = shape.attack[k], end = shape.end[k];
             float e = env[k];
             uint32_t i = 0;
             for (; i < n && stage[k] == 0; ++i)
@@ -628,12 +628,12 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             }
             // A settled envelope stays at the same float, even if its partner
             // is moving fast enough to require the per-frame path.
-            if (i == 0 && end + (e - end) * decay == e)
+            if (i == 0 && end + (e - end) * shape.fall (k, e) == e)
             {
                 for (; i < frames; i += 4) store (level[k] + i, all (e));
                 continue;
             }
-            for (; i < n; ++i) e = end + (e - end) * decay, level[k][i] = e;
+            for (; i < n; ++i) e = end + (e - end) * shape.fall (k, e), level[k][i] = e;
             env[k] = e;
             for (; i < frames; ++i) level[k][i] = e;
         }
@@ -736,60 +736,88 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
 
     // X and Y: fixed carriers first, followed by moving and enveloped outputs.
     alignas (16) float sum[fast];
-    const float* steady[4];
-    float gains[4];
-    int parts = 0;
-    for (int side = 0; side < 2; ++side)
+    // In 7 with both sides open, combine C, A and both Bs in one pass.
+    // Keep the same summation order as a MIX ramp and skip gain buffers
+    // entirely for held taps.
+    constexpr float aGain = 0.75f, bGain = 0.5f;
+    if (shape.paired && ! exact && heard == (bit (C) | bit (A) | bit (B1) | bit (B2))
+        && s.mix[0].steady() && s.mix[1].steady())
     {
-        const Ramp& mix = s.mix[side];
-        if (mix.still() || ! mix.steady()) continue;
-        // Two carriers side by side (algorithm 3's C and B2) share the room: in step, as at 1:1, they'd peak at 1.2.
-        const float share = route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f;
-        for (int k = 0; k < 4; ++k)
-            if (route.direct[side] >> k & 1) steady[parts] = wave[k], gains[parts++] = mix.to * share;
-    }
-    if (parts == 1)
-        for (uint32_t i = 0; i < count; i += 4) store (sum + i, mul (load (steady[0] + i), all (gains[0])));
-    else if (parts == 2)
-        for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (mul (load (steady[0] + i), all (gains[0])), load (steady[1] + i), all (gains[1])));
-    else if (parts == 3)
-        for (uint32_t i = 0; i < count; i += 4)
-            store (sum + i, mulAdd (mulAdd (mul (load (steady[0] + i), all (gains[0])), load (steady[1] + i), all (gains[1])), load (steady[2] + i), all (gains[2])));
-    else
-        for (uint32_t i = 0; i < count; i += 4) store (sum + i, all (0.0f));
-    for (int side = 0; side < 2; ++side)
-    {
-        const Ramp& mix = s.mix[side];
-        if (mix.still()) continue;
-        const uint8_t moving = mix.steady() ? 0 : route.direct[side];
-        if ((moving | route.shaped[side]) == 0) continue;
-        alignas (16) float gain[fast];
-        if (moving) travel (gain, mix, nullptr);
-        const F share = all (route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f);
-        for (int k = 0; k < 4; ++k)
+        const F x = all (s.mix[0].to);
+        const float a = s.mix[0].to * aGain, b = s.mix[1].to * bGain;
+        const Ramp ga { a * s.env[0].from, a * s.env[0].to }, gb { b * s.env[1].from, b * s.env[1].to };
+        auto combine = [&] (uint32_t i, F left, F right) {
+            const F ca = fused (mul (load (wave[C] + i), x), load (wave[A] + i), left);
+            const F bs = add (load (wave[B1] + i), load (wave[B2] + i));
+            store (sum + i, mulAdd (ca, bs, right));
+        };
+        if (ga.steady() && gb.steady())
+            for (uint32_t i = 0; i < count; i += 4) combine (i, all (ga.to), all (gb.to));
+        else
         {
-            const float* x = wave[k];
-            if (moving >> k & 1)
-                for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (load (sum + i), mul (load (x + i), share), load (gain + i)));
+            alignas (16) float left[fast], right[fast];
+            travel (left, ga, nullptr);
+            travel (right, gb, nullptr);
+            for (uint32_t i = 0; i < count; i += 4) combine (i, load (left + i), load (right + i));
         }
-        // In 7, LEV controls how hard A drives C and B2 drives B1. The taps
-        // go straight from the envelopes to X and Y. Both Bs share one gain.
-        const uint8_t taps = route.shaped[side] & heard;
-        if (! taps) continue;
-        const bool pair = taps == (bit (B1) | bit (B2));
-        const Op k = (taps & bit (A)) ? A : (taps & bit (B1)) ? B1 : B2;
-        const int b = k != A;
-        const float balance = pair ? 0.70710678f : 1.0f;
-        Ramp tap = shape.paired ? Ramp { mix.from * balance, mix.to * balance }
-                                : Ramp { mix.from * s.previous[k - 1].audible, mix.to * s.level[k - 1].audible };
-        if (! exact) tap.from *= s.env[b].from, tap.to *= s.env[b].to;
-        const bool fixed = ! exact && tap.steady();
-        if (! fixed) travel (gain, tap, exact ? level[b] : nullptr);
-        for (uint32_t i = 0; i < count; i += 4)
+    }
+    else
+    {
+        const float* steady[4];
+        float gains[4];
+        int parts = 0;
+        for (int side = 0; side < 2; ++side)
         {
-            const F sample = load (wave[k] + i);
-            const F signal = pair ? add (sample, load (wave[B2] + i)) : sample;
-            store (sum + i, mulAdd (load (sum + i), signal, fixed ? all (tap.to) : load (gain + i)));
+            const Ramp& mix = s.mix[side];
+            if (mix.still() || ! mix.steady()) continue;
+            // Two carriers side by side (algorithm 3's C and B2) share the room: in step, as at 1:1, they'd peak at 1.2.
+            const float share = route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f;
+            for (int k = 0; k < 4; ++k)
+                if (route.direct[side] >> k & 1) steady[parts] = wave[k], gains[parts++] = mix.to * share;
+        }
+        if (parts == 1)
+            for (uint32_t i = 0; i < count; i += 4) store (sum + i, mul (load (steady[0] + i), all (gains[0])));
+        else if (parts == 2)
+            for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (mul (load (steady[0] + i), all (gains[0])), load (steady[1] + i), all (gains[1])));
+        else if (parts == 3)
+            for (uint32_t i = 0; i < count; i += 4)
+                store (sum + i, mulAdd (mulAdd (mul (load (steady[0] + i), all (gains[0])), load (steady[1] + i), all (gains[1])), load (steady[2] + i), all (gains[2])));
+        else
+            for (uint32_t i = 0; i < count; i += 4) store (sum + i, all (0.0f));
+        for (int side = 0; side < 2; ++side)
+        {
+            const Ramp& mix = s.mix[side];
+            if (mix.still()) continue;
+            const uint8_t moving = mix.steady() ? 0 : route.direct[side];
+            if ((moving | route.shaped[side]) == 0) continue;
+            alignas (16) float gain[fast];
+            if (moving) travel (gain, mix, nullptr);
+            const F share = all (route.direct[side] & (route.direct[side] - 1) ? 0.6f : 1.0f);
+            for (int k = 0; k < 4; ++k)
+            {
+                const float* x = wave[k];
+                if (moving >> k & 1)
+                    for (uint32_t i = 0; i < count; i += 4) store (sum + i, mulAdd (load (sum + i), mul (load (x + i), share), load (gain + i)));
+            }
+            // In 7, LEV controls how hard A drives C and B2 drives B1. The taps
+            // go straight from the envelopes to X and Y. Both Bs share one gain.
+            const uint8_t taps = route.shaped[side] & heard;
+            if (! taps) continue;
+            const bool pair = taps == (bit (B1) | bit (B2));
+            const Op k = (taps & bit (A)) ? A : (taps & bit (B1)) ? B1 : B2;
+            const int b = k != A;
+            const float balance = pair ? bGain : aGain;
+            Ramp tap = shape.paired ? Ramp { mix.from * balance, mix.to * balance }
+                                    : Ramp { mix.from * s.previous[k - 1].audible, mix.to * s.level[k - 1].audible };
+            if (! exact) tap.from *= s.env[b].from, tap.to *= s.env[b].to;
+            const bool fixed = ! exact && tap.steady();
+            if (! fixed) travel (gain, tap, exact ? level[b] : nullptr);
+            for (uint32_t i = 0; i < count; i += 4)
+            {
+                const F sample = load (wave[k] + i);
+                const F signal = pair ? add (sample, load (wave[B2] + i)) : sample;
+                store (sum + i, mulAdd (load (sum + i), signal, fixed ? all (tap.to) : load (gain + i)));
+            }
         }
     }
     if (s.driving || s.turns)

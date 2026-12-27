@@ -819,10 +819,10 @@ void fmEngines()
         else CHECK (a[22] > 0.01 && a[11] < 1e-5);
     }
     // In 7, LEV at zero removes FM but keeps A beside C and the pair of Bs on Y.
-    // Check the two slopes halfway through a 500 ms decay, against held notes.
+    // Compare the shoulder, midpoint and tail of a 500 ms decay with held notes.
     for (bool y : { false, true })
     {
-        double level[2] {};
+        double level[2][3] {};
         for (int held = 0; held < 2; ++held)
         {
             Instance m;
@@ -832,12 +832,20 @@ void fmEngines()
                        { "Data B", 3.0 / 22.0 }, { "Data C", 6.0 / 22.0 }, { "Data D", 3.0 / 22.0 }, { "Data I", 6.0 / 22.0 },
                        { "FM A Attack", 0.0 }, { "FM A Decay", decay }, { "FM A End", (double) held },
                        { "FM B Attack", 0.0 }, { "FM B Decay", decay }, { "FM B End", (double) held } });
-            m.render (0.4, { { 0, At::on, 69, 1.0 } }, l, r);
-            const auto a = bins (l, 11400);
-            if (held) CHECK (a[11] > 0.01 && std::fabs (a[22] / a[11] - 1.0) < 0.02);
-            level[held] = a[22];
+            m.render (0.45, { { 0, At::on, 69, 1.0 } }, l, r);
+            for (int k = 0; k < 3; ++k)
+            {
+                const auto a = bins (l, 5400 + 6000 * k);
+                if (held) CHECK (a[11] > 0.01 && std::fabs (a[22] / a[11] - (y ? 1.0 : 0.75)) < 0.02);
+                level[held][k] = a[22];
+            }
         }
-        CHECK (std::fabs (level[0] / level[1] - (y ? 0.116 : 0.274)) < 0.01);
+        for (int k = 0; k < 3; ++k)
+        {
+            const double v = std::exp (std::log (1000.0) * (k + 1) * 0.25 * (y ? 1.0 : 0.75));
+            const double expected = 1.0 / (1.0 + (v - 1.0) * (y ? 0.125 : 0.0625));
+            CHECK (std::fabs (level[0][k] / level[1][k] - expected) < 0.012);
+        }
     }
     // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.
     for (int rate : { 44100, 48000 })
