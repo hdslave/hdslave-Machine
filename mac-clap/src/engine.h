@@ -132,6 +132,7 @@ public:
     void prepare (double sampleRate, uint32_t)
     {
         rate = (float) sampleRate;
+        fmWidthBus.prepare (rate);
         invRate = 1.0f / rate;
         openOct = std::log2 (std::min (0.42f * rate, 19500.0f));
         dcCoef = 1.0f - 2.0f * dsp::pi * 10.0f / rate;
@@ -155,6 +156,7 @@ public:
         lfoPhase = 0;
         subLeft = 0;
         shaft = 0;
+        fmWidthBus.reset();
         lfoHeld = 0.0f;
         bendSemis = 0.0f;
         wheel = 0.0f;
@@ -276,6 +278,7 @@ public:
     // Every voice choked (all sound off, a new machine).
     void allNotesOff()
     {
+        fmWidthBus.reset();
         for (auto& voice : voices)
             if (voice.on) chokeVoice (voice);
     }
@@ -300,6 +303,13 @@ public:
             const uint32_t n = std::min (subLeft, frames - done);
             const bool subEnd = n == subLeft; // this call finishes the sub-block: voices that have ended stop here
             const uint32_t at = sub - subLeft; // where in the sub-block this call starts
+            // Only the V2 FM bus has a side signal. The normal mono path
+            // has no delay reads. Keep the two paths on the same grid.
+            const float amount = v[ParamId::fmWidth];
+            const bool stereo = (amount > 0.0f || fmWidthBus.valid) && right && machineKind() == fmTone &&
+                std::any_of (std::begin (voices), std::end (voices), [] (const Voice& x) {
+                    return x.on && x.kind == fmTone && x.engine != drums::v1;
+                });
             for (auto& voice : voices)
                 if (voice.on)
                 {
@@ -308,6 +318,12 @@ public:
                     renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
                     if (apart) swapSection (voice), voice.on = voice.on && ! (subEnd && voice.gainTo == 0.0f); // faded out
                 }
+            if (stereo)
+            {
+                fmWidthBus.apply (left + done, right + done, n, amount);
+                if (subEnd && amount == 0.0f && fmWidthBus.gain < 1e-6f) fmWidthBus.reset();
+            }
+            else if (fmWidthBus.valid) fmWidthBus.reset();
             if (right == nullptr) std::fill (scratch, scratch + n, 0.0f);
             subLeft -= n;
             done += n;
@@ -331,6 +347,7 @@ private:
     float rate = 48000.0f, invRate = 1.0f / 48000.0f, dcCoef = 0.9987f;
     // MODAL's noise burst's fall and its level against the rate, PLUCK's TENSION glide; the default patch's strike.
     float modalNoiseCoef = 0.0f, modalNoiseRate = 1.0f, pluckTensionCoef = 0.0f, modalStrikeRef = 1.0f;
+    fm::Width fmWidthBus;
     float v[ParamId::end] {};
     Voice voices[voiceCount];
     uint64_t started = 0;
@@ -513,6 +530,14 @@ private:
         if (slot >= 0) fillSlotMix ((uint32_t) slot);
         // A note plays out on the ENGINE it was struck with.
         voice.engine = (uint8_t) patch.v[engineOf (kind)];
+        if (kind == fmTone && voice.engine != drums::v1)
+        {
+            voice.ph[fm::B1] = dsp::turns (v[ParamId::fmB1Phase]);
+            auto& fmVoice = fmStates[&voice - voices];
+            fmVoice.depthMix = v[ParamId::fmMixSweep];
+            if (fmVoice.depthMix != 0.0f)
+                fmVoice.step = invRate / std::max (0.005f, timeSeconds (v[ParamId::fmSweepTime]));
+        }
         if (voice.engine != drums::v1 && kind <= efm && kind != fmTone) drumStates[&voice - voices].start (voice.noise.s);
         if (voice.engine != drums::v1 && kind > efm) toneStates[&voice - voices].begin (voice.noise.s, vel, key, firstKey (voice));
         if (kind == gendy) // a sine over its POINTS to start from, so the first cycles are a tone with no offset
@@ -882,9 +907,10 @@ private:
         if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);
         if (slow)
         {
-            if (mixFor != p.knob[7])
+            const float mix = state.mixAt (p.knob[7], sub - at);
+            if (mixFor != mix)
             {
-                mixFor = p.knob[7];
+                mixFor = mix;
                 mixX = mixFor < 1.0f ? std::cos (mixFor * 0.5f * dsp::pi) * fm::outLevel : 0.0f; // none at the end, not nearly
                 mixY = std::sin (mixFor * 0.5f * dsp::pi) * fm::outLevel;
             }

@@ -29,7 +29,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). For the SP-16 version see [the build and touchscreen guide](#sp-16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.13). Switch between 18 distinct synthesis and percussion engines on the fly:
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Machine** (id `com.hdslave.machine`, version 0.2.14). Switch between 18 distinct synthesis and percussion engines on the fly:
 
 - **FM TONE:** an 8-voice, four-operator FM synthesizer with 8 algorithms and dedicated modulator envelopes.
 - **Seven drum machines:** PUNCH KICK, SNARE, CLAP, HI-HAT, CYM/BELL, FM DRUM, and RAW TONE.
@@ -41,11 +41,11 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 ## SP-16
 
-**0.2.13-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
+**0.2.14-sp16.1** (local build) uses the full 780 × 285 plug-in area. Tap the machine name to browse all 18 engines. Drag an XY diagram to move two controls together. On FM Tone, tap the Algorithm value to compare all eight routes. Filter and LFO menus show the available shapes. Kit has eight slots and a separate mixer. The [illustrated guide](docs/control-guides/sp16/README.md) covers touch gestures, encoder banks, note mapping and installation.
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
-This version shares the MPC synthesis engine, 150 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 33 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+This version shares the MPC synthesis engine, 154 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 33 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
 
 On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
 
@@ -60,7 +60,7 @@ docker run --rm -v "$PWD:/work" -v "$PWD/../sp16plugins:/sdk:ro" -w /work \
     qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot /sdk/build-unit/conformance/sp16plugins-check \
         --unit -j 2 --timeout 1800 build/Machine-sp16.clap'
 tools/package-sp16.sh ../sp16plugins
-../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.13-sp16.1-SP-16.zip
+../sp16plugins/build/conformance/sp16plugins-check --zip build/Machine-0.2.14-sp16.1-SP-16.zip
 ```
 
 `make sp16` builds just the plug-in. The contents of the ZIP, `Machine.clap` and the `Machine` folder with the guide and licences, are dragged into the stick's `Plugins` folder. The SP-16 glyphs are checked in. Regenerate them with `python3 tools/sp16-fonts.py` and Pillow only when the type changes.
@@ -77,7 +77,7 @@ build/sp16-art > build/sp16_art.h && mv build/sp16_art.h src/sp16_art.h
 
 In the earlier [65-workload Cortex-A9 QEMU comparison](docs/sp16-performance.md), 0.2.1-sp16.6 used 11.36% fewer ARM instructions than 0.2.1-sp16.5. Modeled L1 data and instruction misses fell 27.96% and 2.90% respectively. Eight busy FM voices at 44.1 kHz averaged 138,248 instructions per 64-frame callback with the panel closed and 139,010 with it open. Repeated chord replacements with the panel open peaked at 334,905. The report includes separate measurements for drum attacks and the cases where cache misses rose.
 
-See the [0.2.13 gate measurements](docs/sp16-performance.md#fm-tone-v2-gates-0213), [0.2.12 FM measurements](docs/sp16-performance.md#fm-tone-v2-decay-0212), [0.2.11 FM measurements](docs/sp16-performance.md#fm-tone-v2-decay-0211), [0.2.10 FM measurements](docs/sp16-performance.md#fm-tone-v2-routing-0210), [0.2.9 FM measurements](docs/sp16-performance.md#fm-tone-v2-response-029) and [0.2.8 voice measurements](docs/sp16-performance.md#voice-fixes-and-fm-routing-028) for callback costs.
+See the [0.2.14 release and sweep measurements](docs/sp16-performance.md#fm-tone-v2-motion-0214), [0.2.13 gate measurements](docs/sp16-performance.md#fm-tone-v2-gates-0213), [0.2.12 FM measurements](docs/sp16-performance.md#fm-tone-v2-decay-0212), [0.2.11 FM measurements](docs/sp16-performance.md#fm-tone-v2-decay-0211), [0.2.10 FM measurements](docs/sp16-performance.md#fm-tone-v2-routing-0210), [0.2.9 FM measurements](docs/sp16-performance.md#fm-tone-v2-response-029) and [0.2.8 voice measurements](docs/sp16-performance.md#voice-fixes-and-fm-routing-028) for callback costs.
 
 The shared engine accepts host sample rates from 8 through 768 kHz. Activation rejects rates outside that range before allocating the PLUCK strings. The SP-16 runs at 44.1 kHz.
 
@@ -126,6 +126,15 @@ CLAP, HI-HAT, CYM/BELL and FM DRUM, and V1 / V2 on the others. A new drum starts
 ENGINE takes effect on the next note. Older projects without an engine marker load on V1, including saves from the
 unreleased 0.2.5 and 0.2.6 builds. A project saved since 0.2.7 remembers each engine and any inactive controls,
 including a second B ratio of 0.25 on FM TONE's V1.
+
+**Changes in 0.2.14.** FM TONE V2 adds four controls for movement within a note.
+**B1 Phase** shifts the start of B1 by up to one turn. In algorithm 7 try setting A and B1
+to the same frequency, then turn **Mix** slowly. At some phase settings a partial fades out
+as the two outputs cancel. **Mix Sweep** makes one triangle pass around the current mix.
+Positive values move toward Y first, negative toward X. **Sweep Time** sets the whole cycle.
+Phase, sweep and time apply at note-on. **Width** adds a slowly moving stereo difference above
+the bass and can change while playing. The summed center stays intact. Phase, sweep and width
+default to zero. The previous patches, parameter IDs and V1 engine keep their existing sound.
 
 **Changes in 0.2.13.** FM TONE V2 can hold A and the B pair independently until key release.
 Choose GATE for a layer that should ring while the key is down. Give AMP RELEASE enough time to hear
@@ -254,8 +263,16 @@ saved projects are unchanged.
   note and 1.90 s amp release, plus revised HARM, filter and drive settings on both builds.
   Gating A reduced the fitted distance from 0.466 to 0.390. During release the error in the 196 Hz
   layer relative to the 65 Hz bass fell from 2.82 to 1.55 dB. The broadband release level error
-  rose from 0.52 to 0.54 dB. Two brief dips in that layer before release remain unexplained.
+  rose from 0.52 to 0.54 dB. The fitted patch still missed two dips before release.
   These are estimates for this recording. Earlier settings still play with both modes on TRIG.
+  In 0.2.14 the 196 Hz phase reversals at 800 and 970 ms can be reproduced by starting B1
+  out of phase and sweeping MIX once. Each channel of the reference has both dips.
+  Adding just the two controls to the previous fit reduced spectral distance from 0.390 to
+  0.375. Retuning the levels, feedback, detune, HARM, envelopes, filter and drive brought
+  it to 0.272. The filter opens as its negative envelope decays. The average release
+  error of the 196 Hz layer relative to the bass fell from 1.55 to 1.31 dB. This fit covers one
+  recorded note. The same controls work across the keyboard.
+  The recording includes effects. The original oscillator phases are unknown.
   The recordings and reference presets stay outside the repository.
 - **Offline comparison helper.** [Elektron’s ratio guide](https://support.elektron.se/support/solutions/articles/43000566576)
   and [the A steps](https://www.elektronauts.com/t/digitone-question-list-of-ratio-multipliers/50691)
@@ -616,24 +633,24 @@ meant to keep the sound must leave them as they are; `make fingerprint-update` r
 
 | Patch | V1 | V2 | Change | Estimated core share, V1 → V2 |
 |---|---:|---:|---:|---:|
-| Eight held FM voices with filter, LFO and drive | 193,988 | 175,395 | −10% | 4.04% → 3.65% |
-| FM Keys triad struck once per second | 82,087 | 67,514 | −18% | 1.71% → 1.41% |
-| RAW TONE, eight notes struck once per second | 4,148 | 3,769 | −9% | 0.09% → 0.08% |
-| RESO KICK every sixteenth note | 23,737 | 19,360 | −18% | 0.49% → 0.40% |
-| WANDER with eight voices | 101,463 | 70,765 | −30% | 2.11% → 1.47% |
-| PULSAR with eight voices | 112,250 | 74,372 | −34% | 2.34% → 1.55% |
-| TERRAIN with eight voices | 125,090 | 128,487 | +3% | 2.61% → 2.68% |
-| ORGAN with eight voices | 123,824 | 69,924 | −44% | 2.58% → 1.46% |
-| VOWEL with eight voices | 135,229 | 110,697 | −18% | 2.82% → 2.31% |
-| PLUCK with eight voices | 140,226 | 102,401 | −27% | 2.92% → 2.13% |
-| PHASEBEND with eight voices | 144,217 | 108,912 | −24% | 3.00% → 2.27% |
-| MALLET with eight voices | 156,113 | 94,388 | −40% | 3.25% → 1.97% |
+| Eight held FM voices with filter, LFO and drive | 193,988 | 176,212 | −9% | 4.04% → 3.67% |
+| FM Keys triad struck once per second | 82,087 | 68,228 | −17% | 1.71% → 1.42% |
+| RAW TONE, eight notes struck once per second | 4,814 | 4,436 | −8% | 0.10% → 0.09% |
+| RESO KICK every sixteenth note | 24,374 | 20,014 | −18% | 0.51% → 0.42% |
+| WANDER with eight voices | 101,904 | 71,334 | −30% | 2.12% → 1.49% |
+| PULSAR with eight voices | 112,691 | 74,942 | −33% | 2.35% → 1.56% |
+| TERRAIN with eight voices | 125,531 | 129,056 | +3% | 2.62% → 2.69% |
+| ORGAN with eight voices | 124,297 | 70,493 | −43% | 2.59% → 1.47% |
+| VOWEL with eight voices | 135,670 | 111,234 | −18% | 2.83% → 2.32% |
+| PLUCK with eight voices | 140,735 | 102,971 | −27% | 2.93% → 2.15% |
+| PHASEBEND with eight voices | 144,659 | 109,481 | −24% | 3.01% → 2.28% |
+| MALLET with eight voices | 156,555 | 94,958 | −39% | 3.26% → 1.98% |
 
-KIT playing a busy groove takes 40,155 instructions a block with every slot on V1, 33,857 on MD and 28,100 on AR
-(0.84%, 0.71% and 0.59% of a core). RAW TONE uses V2 in the MD and AR runs. Silence takes 3,099.
+KIT playing a busy groove takes 40,847 instructions a block with every slot on V1, 34,584 on MD and 28,812 on AR
+(0.85%, 0.72% and 0.60% of a core). RAW TONE uses V2 in the MD and AR runs. Silence takes 3,767.
 
 The V1 figures for both FM rows predate 0.2.5. On FM TONE V2, each pair of feedback samples depends on the preceding
-pair. Against 0.2.12, the changes were +0.13% for eight voices and +0.13% for FM Keys.
+pair. Against 0.2.13, the changes were +0.47% for eight voices and +1.06% for FM Keys.
 TERRAIN V2 uses 3% more than V1 on MPC and 4.2% more in the [SP-16 model](docs/sp16-performance.md#voice-fixes-and-fm-routing-028).
 It follows two points at twice the sample rate when DRIFT is nonzero.
 

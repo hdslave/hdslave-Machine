@@ -82,10 +82,12 @@ int main (int argc, char** argv)
     {
         assert (remote->get (p, i, &bank) && bank.page_id == i);
         for (int k = 0; k < 6; ++k) assert (paramIndex (bank.param_ids[k]) >= 0), ids.insert (bank.param_ids[k]);
+        if (i == 1) assert (bank.param_ids[4] == ParamId::fmB1Phase && bank.param_ids[5] == ParamId::fmWidth);
+        if (i == 6) assert (bank.param_ids[4] == ParamId::fmMixSweep && bank.param_ids[5] == ParamId::fmSweepTime);
         if (i == 2 || i == 3) assert (bank.param_ids[4] == ParamId::fmAMode + i - 2);
         assert (bank.param_ids[6] == CLAP_INVALID_ID && bank.param_ids[7] == CLAP_INVALID_ID);
     }
-    assert (ids.size() == 150 && !remote->get (p, remote->count (p), &bank));
+    assert (ids.size() == 154 && !remote->get (p, remote->count (p), &bank));
     const clap_output_events out {nullptr, accept};
     const clap_input_events empty {nullptr, [] (const clap_input_events*) { return 0u; },
                                     [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return nullptr; }};
@@ -178,7 +180,7 @@ int main (int argc, char** argv)
             const auto first = pixels;
             host (dataId (engineOf ((uint8_t) machine)), 1.);
             frame();
-            const int lines = (std::min (used, 10) + 1) / 2;
+            const int lines = machine == fmTone ? 6 : (std::min (used, 10) + 1) / 2;
             for (int row = 0; row < std::min (used, 10); ++row)
             {
                 const int top = 55 + row / 2 * 230 / lines, bottom = 55 + (row / 2 + 1) * 230 / lines, side = row % 2 ? 510 : 238;
@@ -311,10 +313,10 @@ int main (int argc, char** argv)
     frame ("amp");
     tap (725, 20);
     frame ("lfo");
-    tap (460, 226);
+    tap (460, 170);
     frame ("waves");
     tap (715, 25);
-    tap (733, 226);
+    tap (733, 170);
     frame ("destinations");
     tap (715, 25);
     tap (280, 22);
@@ -412,7 +414,7 @@ int main (int argc, char** argv)
     // Automation moves the check without moving the selector. Cancelling
     // leaves the new host value intact, including the longest waveform label.
     tap (720, 22);
-    tap (455, 223);
+    tap (455, 159);
     frame();
     auto oldMenu = pixels;
     change.param_id = ParamId::lfoWave;
@@ -423,7 +425,7 @@ int main (int argc, char** argv)
     tap (720, 22);
     assert (value (ParamId::lfoWave) == 3);
     frame ("sample-hold");
-    tap (455, 223);
+    tap (455, 159);
     tap (695, 145); // Sine, fifth of five full-height waveform choices.
     flush();
     assert (value (ParamId::lfoWave) == 4);
@@ -533,5 +535,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 150 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 154 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

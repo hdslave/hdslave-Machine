@@ -336,6 +336,7 @@ enum : uint32_t
     kitMachine = 0, kitData = 1, kitLevel = 9, kitPan = 10, kitDataI = 11, kitDataJ = 12, kitDataK = 13, kitFields = 14,
     kitEnd = kitBase + kitSlots * kitStride,
     fmAMode = kitEnd, fmBMode, // 228, 229, appended after all KIT fields
+    fmB1Phase, fmWidth, fmMixSweep, fmSweepTime, // 230-233
     end,
 };
 }
@@ -464,6 +465,10 @@ struct ParamTable
         static constexpr const char* modes[] = { "TRIG", "GATE" };
         add (fmAMode, "FM A Mode", "A MODE", "FM Env", 0, 1, 0, ParamKind::choice, Text::choice, modes);
         add (fmBMode, "FM B Mode", "B MODE", "FM Env", 0, 1, 0, ParamKind::choice, Text::choice, modes);
+        add (fmB1Phase, "FM B1 Phase", "B1 PHASE", "Machine", 0, 1, 0, ParamKind::continuous, Text::unit);
+        add (fmWidth, "FM Width", "WIDTH", "Machine", 0, 1, 0, ParamKind::continuous, Text::unit);
+        add (fmMixSweep, "FM Mix Sweep", "MIX SWP", "LFO", -1, 1, 0, ParamKind::continuous, Text::signedUnit);
+        add (fmSweepTime, "FM Sweep Time", "SWP TIME", "LFO", 0, 1, 0.75f, ParamKind::continuous, Text::time);
     }
 };
 inline const ParamTable params {};

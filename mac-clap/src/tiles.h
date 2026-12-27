@@ -47,7 +47,7 @@ void machineTileRange (const ui::Model& m, uint32_t tile, int& outTop, int& outM
     {
         // FM voice has Machine rows (0..firstFm-1) and FmEnv rows (firstFm..firstFilter-1)
         const int split = std::clamp ((firstFm + 1) / 2, 1, 8);
-        if (tile == 0) { outTop = 0; outMax = std::min (split + 1, firstFm); return; }
+        if (tile == 0) { outTop = 0; outMax = std::min (split + 1, 8); return; }
         if (tile == 1) { outTop = std::max (0, split - 1); outMax = firstFm; return; }
         outTop = firstFm; outMax = firstFilter; return;
     }

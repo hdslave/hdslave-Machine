@@ -396,7 +396,7 @@ void addRow (Plugin& p, uint32_t id, ui::Group group, ui::Role role, uint8_t dat
 {
     auto& m = p.model;
     const int index = paramIndex (id);
-    if (index < 0 || m.rowCount >= 40) return;
+    if (index < 0 || m.rowCount >= ui::maxRows) return;
     const Param& par = paramAt ((uint32_t) index);
     const float v = p.values[index].load (std::memory_order_relaxed), span = par.max - par.min;
     auto& row = m.rows[m.rowCount++];
@@ -457,7 +457,7 @@ void fillModel (Plugin& p)
     {
         const uint32_t s = (uint32_t) p.slotPicked;
         const uint8_t slotKind = slotMachineOf (p, s);
-        if (m.rowCount < 40)
+        if (m.rowCount < ui::maxRows)
         {
             auto& row = m.rows[m.rowCount++];
             row = {};
@@ -480,6 +480,8 @@ void fillModel (Plugin& p)
         addData (p, kind, -1, ui::Group::Machine, kind);
     if (kind == fmTone)
     {
+        addShared (p, ui::Group::Machine, ui::Role::FmPhase, fmB1Phase, kind);
+        addShared (p, ui::Group::Machine, ui::Role::FmWidth, fmWidth, kind);
         // The desktop envelope tile has eight rows. Keep both modes on Voice B.
         for (uint32_t k = 0; k < 2; ++k)
         {
@@ -509,6 +511,11 @@ void fillModel (Plugin& p)
     addShared (p, ui::Group::Lfo, ui::Role::LfoDepth, lfoDepth, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoWave, lfoWave, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoDest, lfoDest, kind);
+    if (kind == fmTone)
+    {
+        addShared (p, ui::Group::Lfo, ui::Role::FmSweep, fmMixSweep, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmTime, fmSweepTime, kind);
+    }
 }
 
 // An edit from the page: a value (0..1 of its range), or SLOT.

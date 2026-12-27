@@ -21,7 +21,7 @@ inline int position(float x, int n) {
     return int(unit(x) * n + 0.5f);
 }
 inline int count(const Model &m) {
-    return std::min<int>(m.rowCount, 40);
+    return std::min<int>(m.rowCount, maxRows);
 }
 inline int index(int x, int last) {
     return std::clamp(x, 0, std::max(0, last));

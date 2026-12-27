@@ -154,6 +154,57 @@ inline constexpr Algorithm algorithms[8] = {
     { { bit (A), 0, 0, 0 }, { bit (C), 0 }, { bit (B2), bit (B1) }, B1, false },                     // 8: A > C, B1 and B2 alone
 };
 
+// FM bus width. Two independent, slowly moving taps of the upper band
+// add a difference signal only. No second set of operators or filters.
+// Reset invalidates the history in constant time, even during playback.
+struct Width
+{
+    static constexpr uint32_t size = 4096, mask = size - 1;
+    float ring[size] {};
+    uint32_t write = 0, valid = 0, phase[2] {}, inc[2] {};
+    float low = 0.0f, gain = 0.0f, highPass = 0.0f, slew = 0.0f, scale = 0.0f;
+    void reset()
+    {
+        write = valid = phase[0] = 0;
+        phase[1] = 0x40000000u;
+        low = gain = 0.0f;
+    }
+    void prepare (float rate)
+    {
+        scale = std::min (rate, 192000.0f) * 0.001f;
+        highPass = 1.0f - std::exp (-2.0f * dsp::pi * 180.0f / rate);
+        slew = 1.0f - std::exp (-250.0f / rate);
+        inc[0] = dsp::step (0.37f, 1.0f / rate);
+        inc[1] = dsp::step (0.53f, 1.0f / rate);
+    }
+    float tap (int k, float ms)
+    {
+        const float lag = std::max (1.0f, scale * (ms + 0.82f * dsp::sine (phase[k])));
+        phase[k] += inc[k];
+        const auto delay = (uint32_t) lag;
+        if (delay >= valid) return 0.0f;
+        const float a = ring[(write - delay) & mask], b = ring[(write - delay - 1) & mask];
+        return a + (b - a) * (lag - (float) delay);
+    }
+    void apply (float* l, float* r, uint32_t n, float amount)
+    {
+        const float target = 0.16f * amount;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const float x = 0.5f * (l[i] + r[i]);
+            low += highPass * (x - low);
+            gain += slew * (target - gain);
+            const float a = tap (0, 8.3f), b = tap (1, 14.7f);
+            const float diff = (a - b) * gain;
+            ring[write] = x - low;
+            write = (write + 1) & mask;
+            valid = std::min (size, valid + 1);
+            l[i] += diff;
+            r[i] -= diff;
+        }
+    }
+};
+
 // --- The waves -----------------------------------------------------------------------------------------------------
 // HARM steps through 26 waves and passes smoothly from each to the next. A wave is a sine plus some of its partials,
 // partial k at 1/k: a saw built up to its eighth partial and thinned out again, then a square to its eleventh, then
@@ -338,6 +389,18 @@ struct State
     // Per voice. Velocity and sample rate stay fixed until the next strike.
     float tuning[12] {}, bound[2] {};
     bool unrestricted = false;
+    // A single triangle per strike. It starts and ends at the patch MIX,
+    // leaving the regular LFO free to move another control.
+    float sweep = 0.0f, step = 0.0f, depthMix = 0.0f;
+    float mixAt (float base, uint32_t frames)
+    {
+        if (depthMix == 0.0f) return base;
+        const float tri = sweep < 0.25f ? 4.0f * sweep : 2.0f * std::fabs (2.0f * sweep - 1.5f) - 1.0f;
+        const float value = std::clamp (base + depthMix * tri, 0.0f, 1.0f);
+        sweep += step * (float) frames;
+        if (sweep >= 1.0f) depthMix = 0.0f;
+        return value;
+    }
 };
 
 // The envelopes A and B: rise, then fall to END.
@@ -645,6 +708,33 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     };
 
     alignas (16) float level[2][most], depth[3][fast];
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // When both groups are in decay or release, up to the next
+    // grid boundary, run the two dependent recurrences side by side. ARMv7
+    // VMLA/VMLS round the product before adding, as in Envelopes::fall.
+    if (exact && shape.paired && ! s.gates && stage[0] && stage[1])
+    {
+        float32x2_t e = vld1_f32 (env);
+        const float32x2_t one = vdup_n_f32 (1.0f), end = vld1_f32 (shape.end);
+        const float32x2_t loss = vsub_f32 (one, vld1_f32 (shape.decay));
+        const float32x2_t speed = { 0.75f, 1.0f }, bend = { 0.9375f, 0.875f };
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const float32x2_t rate = vmul_f32 (speed, vmls_f32 (one, bend, e));
+            const float32x2_t keep = vmls_f32 (one, rate, loss);
+            e = vmla_f32 (end, vsub_f32 (e, end), keep);
+            vst1_lane_f32 (level[0] + i, e, 0);
+            vst1_lane_f32 (level[1] + i, e, 1);
+        }
+        vst1_f32 (env, e);
+        for (uint32_t i = n; i < frames; ++i)
+        {
+            level[0][i] = env[0];
+            level[1][i] = env[1];
+        }
+    }
+    else
+#endif
     if (exact)
         for (int k = 0; k < 2; ++k)
         {
@@ -777,7 +867,54 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     // Keep the same summation order as a MIX ramp and skip gain buffers
     // entirely for held taps.
     constexpr float aGain = 0.75f, bGain = 0.5f;
-    if (shape.paired && ! exact && heard == (bit (C) | bit (A) | bit (B1) | bit (B2))
+    // Keep the original per-frame mixer where contracting either of the
+    // two products can change the last bit of a saved sound.
+#if defined(__ARM_NEON) && (! defined(__aarch64__) || defined(__clang__))
+    constexpr bool directRelease = true;
+#else
+    constexpr bool directRelease = false;
+#endif
+    const bool allTaps = shape.paired && heard == (bit (C) | bit (A) | bit (B1) | bit (B2));
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    if (allTaps && ! s.mix[0].steady() && ! s.mix[1].steady())
+    {
+        // Moving MIX on ARMv7. Combine the three gains in one pass, retaining
+        // the two rounding steps of the ordinary mixer. Interpolate products
+        // on a slow decay, but use the actual envelope on a split release.
+        const Ramp& x = s.mix[0];
+        const Ramp& y = s.mix[1];
+        Ramp ga { x.from * aGain, x.to * aGain }, gb { y.from * bGain, y.to * bGain };
+        if (! exact)
+        {
+            ga.from *= s.env[0].from; ga.to *= s.env[0].to;
+            gb.from *= s.env[1].from; gb.to *= s.env[1].to;
+        }
+        auto mix = [&] (uint32_t i, F c, F a, F b) {
+            const F ca = mulAdd (mul (load (wave[C] + i), c), load (wave[A] + i), a);
+            store (sum + i, mulAdd (ca, add (load (wave[B1] + i), load (wave[B2] + i)), b));
+        };
+        F t = first;
+        for (uint32_t i = 0; i < count; i += 8)
+        {
+            auto ramp = [&] (const Ramp& r) { return mulAdd (all (r.from), all ((r.to - r.from) * (1.0f / most)), t); };
+            F a = ramp (ga), b = ramp (gb);
+            if (exact)
+            {
+                a = mul (a, load (level[0] + i / 2));
+                b = mul (b, load (level[1] + i / 2));
+            }
+            F c0, c1, a0, a1, b0, b1;
+            duplicate (ramp (x), c0, c1);
+            duplicate (a, a0, a1);
+            duplicate (b, b0, b1);
+            mix (i, c0, a0, b0);
+            mix (i + 4, c1, a1, b1);
+            t = add (t, four);
+        }
+    }
+    else
+#endif
+    if (allTaps && (! exact || directRelease)
         && s.mix[0].steady() && s.mix[1].steady())
     {
         const F x = all (s.mix[0].to);
@@ -788,7 +925,20 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             const F bs = add (load (wave[B1] + i), load (wave[B2] + i));
             store (sum + i, mulAdd (ca, bs, right));
         };
-        if (ga.steady() && gb.steady())
+        if (exact)
+        {
+            // An off-grid release already has per-frame envelopes. Feed those
+            // straight to the doubled-rate taps without spilling gain buffers.
+            for (uint32_t i = 0; i < count; i += 8)
+            {
+                F l0, l1, r0, r1;
+                duplicate (mul (all (a), load (level[0] + i / 2)), l0, l1);
+                duplicate (mul (all (b), load (level[1] + i / 2)), r0, r1);
+                combine (i, l0, r0);
+                combine (i + 4, l1, r1);
+            }
+        }
+        else if (ga.steady() && gb.steady())
             for (uint32_t i = 0; i < count; i += 4) combine (i, all (ga.to), all (gb.to));
         else
         {

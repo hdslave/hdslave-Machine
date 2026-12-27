@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.13](#fm-tone-v2-gates-0213) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -338,3 +338,47 @@ The three gate rows release eight notes together at sample offset 7 in callback 
 The mixer now applies moving gains without separate gain buffers when both outputs are audible and MIX is steady. With no gate selected, the decaying workload uses 2.3% fewer instructions and FM Bell 3.1% fewer. Held algorithm 7 costs 0.2% more. Before the mixer change the same gated engine used 100,895 instructions per decaying callback. All 186 fingerprints, 33 workload hashes and 62 stereo renders matched across the optimization. All 186 existing fingerprints also matched 0.2.12.
 
 Holding the gates reduces the mean count by 3.2–6.2% against the previous triggered build. A release inside a 32-frame ramp uses the per-frame path until the next boundary. With all eight notes released together the peak increased by 7.7–8.7%, and the worst adjacent pair rose by 3.3–3.8%. The worst run of eight callbacks fell by 0.6–0.8%. Modeled instruction and data misses rose in these gate tests. Unit timing, particularly for the single release block, remains unverified.
+
+## FM TONE V2 motion (0.2.14)
+
+The previous column in each pair is 0.2.13-sp16.1 (`355fb1d`, SHA-256 `a79361bd02227991d6e2d2b891da646d36668a60d158683e23a3da8d83982961`). The next is 0.2.14-sp16.1 (`538355c7f02bddeb85f3cd666e2ddb6c6a8b7e517be75156729ee7d897cd217b`). Cortex-A9 QEMU counted 145 consecutive callbacks of 64 frames at 44.1 kHz in two stack layouts. The peak pair sums the two most expensive adjacent blocks. Cache values are modeled mean misses per callback. The counts do not establish time on an SP-16.
+
+| Workload | Mean instructions | Change | Peak | Peak pair | L1D misses | L1I misses |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 62,268 → 62,577 | +0.5% | 62,268 → 62,577 | 124,536 → 125,154 | 2.3 → 2.4 | 2.3 → 2.4 |
+| FM Keys triad | 29,940 → 30,102 | +0.5% | 31,673 → 31,838 | 63,346 → 63,676 | 1.8 → 1.9 | 2.5 → 7.5 |
+| Eight busy voices | 91,486 → 91,815 | +0.4% | 91,495 → 91,824 | 182,981 → 183,639 | 16.8 → 7.9 | 29.6 → 17.7 |
+| Replace eight | 93,294 → 93,626 | +0.4% | 207,810 → 208,398 | 395,520 → 396,693 | 45.8 → 38.4 | 32.5 → 19.6 |
+| Replace twice | 93,638 → 93,973 | +0.4% | 259,199 → 260,048 | 446,909 → 448,343 | 23.6 → 15.5 | 31.4 → 19.9 |
+| Replace at frame 7 | 93,446 → 93,779 | +0.4% | 229,834 → 230,619 | 417,544 → 418,914 | 45.9 → 38.4 | 33.6 → 20.0 |
+| Repeated chords, panel open | 111,042 → 111,398 | +0.3% | 260,091 → 260,917 | 448,781 → 450,171 | 61.5 → 66.2 | 33.6 → 44.7 |
+| Same volume every frame | 98,777 → 99,173 | +0.4% | 1,148,630 → 1,158,681 | 1,240,129 → 1,250,512 | 17.7 → 8.8 | 30.4 → 23.5 |
+| Moving volume every frame | 98,804 → 99,200 | +0.4% | 1,148,630 → 1,158,681 | 1,244,097 → 1,254,480 | 17.7 → 8.8 | 30.6 → 23.7 |
+| Fast decay | 105,823 → 106,232 | +0.4% | 105,832 → 106,241 | 211,655 → 212,473 | 19.4 → 15.0 | 46.8 → 18.9 |
+| Fast decay, moving levels | 126,717 → 127,043 | +0.3% | 126,726 → 127,052 | 253,442 → 254,094 | 43.9 → 29.7 | 310.5 → 222.0 |
+| Algorithm 4, moving levels | 125,745 → 125,986 | +0.2% | 125,984 → 126,235 | 251,496 → 251,977 | 83.5 → 77.5 | 252.2 → 181.2 |
+| Algorithm 7 | 91,263 → 91,576 | +0.3% | 91,272 → 91,585 | 182,535 → 183,161 | 19.1 → 14.7 | 28.6 → 13.7 |
+| Strike every eight blocks | 127,709 → 128,144 | +0.3% | 231,237 → 232,032 | 419,172 → 420,552 | 70.4 → 88.1 | 48.2 → 24.1 |
+| FM Bell | 74,861 → 75,138 | +0.4% | 74,861 → 75,138 | 149,722 → 150,276 | 4.8 → 2.4 | 2.4 → 2.5 |
+| Algorithm 7, decaying | 98,479 → 98,792 | +0.3% | 98,488 → 98,801 | 196,967 → 197,593 | 19.2 → 14.8 | 28.7 → 13.9 |
+| Gate A, release | 98,123 → 98,373 | +0.3% | 139,850 → 133,508 | 241,977 → 235,948 | 24.1 → 15.3 | 30.6 → 15.2 |
+| Gate B, release | 99,397 → 99,664 | +0.3% | 140,178 → 133,852 | 242,305 → 236,292 | 24.1 → 15.2 | 30.6 → 15.1 |
+| Gate both, release | 96,326 → 96,593 | +0.3% | 138,994 → 132,668 | 241,121 → 235,108 | 24.0 → 15.2 | 30.7 → 15.2 |
+| Gate A with sweep and width | 98,123 → 110,696 | +12.8% | 139,850 → 146,136 | 241,977 → 260,834 | 24.1 → 31.1 | 30.6 → 81.0 |
+
+The release tests use eight notes on algorithm 7. The notes end together at frame 7 of callback 128, with A/B DEC at 71% and 81% and both END levels zero. Both builds hold the same groups. After note-off, ARMv7 can evaluate the two falling curves together for the rest of the 32-frame control interval. The mixer reads the envelope values directly. The largest eight-block totals for gates A, B and both were 854,739 → 850,588, 855,067 → 850,932 and 853,883 → 849,748.
+
+The final row measures extra work. Both builds start at MIX 72%. Only 0.2.14 has the B1 phase offset, MIX sweep and stereo width. For this deliberately busy patch the peak before the ARMv7 mixer and envelope changes was 159,720. After optimization it was 146,136, still 4.5% above the dry 0.2.13 peak. The sweep runs once and the stereo taps are shared across the voices. Leave Width and Mix Sweep at zero for the prior signal path.
+
+All 186 SP-16 fingerprints and all 31 earlier stereo comparison mappings matched 0.2.13. The optimized build matched the same features before optimization in all 34 workload hashes and the 37- and 64-frame comparison renders.
+
+An additional single-voice check uses MIDI note 60 at 44.1 kHz with the comparison controls. It deliberately releases at frame 7 of callback 128 (about 186 ms), during the sweep. The listening example holds the note for 2.51 seconds.
+
+| Patch | Mean instructions | Peak | Peak pair |
+|---|---:|---:|---:|
+| Previous settings on 0.2.13 | 13,656 | 19,335 | 33,497 |
+| Same settings on 0.2.14 | 13,745 | 18,631 | 32,892 |
+| Revised settings with Width off | 11,702 | 16,231 | 28,588 |
+| Revised settings with Width on | 18,970 | 23,581 | 43,206 |
+
+Width accounts for about 7,300 extra instructions per active 64-frame block in the last two rows. It runs once per bus, including on one note. The control is optional. We have no physical measurements for this build.

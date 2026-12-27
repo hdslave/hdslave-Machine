@@ -583,7 +583,7 @@ void addRow (Plugin& p, uint32_t id, ui::Group group, ui::Role role, uint8_t dat
 {
     auto& m = p.model;
     const int index = paramIndex (id);
-    if (index < 0 || m.rowCount >= 40) return;
+    if (index < 0 || m.rowCount >= ui::maxRows) return;
     const Param& par = paramAt ((uint32_t) index);
     const float v = p.values[index].load (std::memory_order_relaxed), span = par.max - par.min;
     auto& row = m.rows[m.rowCount++];
@@ -651,7 +651,7 @@ void fillModel (Plugin& p)
         // Automation can switch the slot while rows are being built. Keep
         // the choice grid, row type and slot heading on the same snapshot.
         const uint8_t slotKind = m.kitMachines[s];
-        if (m.rowCount < 40)
+        if (m.rowCount < ui::maxRows)
         {
             auto& row = m.rows[m.rowCount++];
             row = {};
@@ -674,6 +674,8 @@ void fillModel (Plugin& p)
         addData (p, kind, -1, ui::Group::Machine, kind);
     if (kind == fmTone)
     {
+        addShared (p, ui::Group::Machine, ui::Role::FmPhase, fmB1Phase, kind);
+        addShared (p, ui::Group::Machine, ui::Role::FmWidth, fmWidth, kind);
         const ui::Role roles[4] = { ui::Role::FmAttack, ui::Role::FmDecay, ui::Role::FmEnd, ui::Role::FmLevel };
         for (uint32_t k = 0; k < 8; ++k)
         {
@@ -702,6 +704,11 @@ void fillModel (Plugin& p)
     addShared (p, ui::Group::Lfo, ui::Role::LfoDepth, lfoDepth, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoWave, lfoWave, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoDest, lfoDest, kind);
+    if (kind == fmTone)
+    {
+        addShared (p, ui::Group::Lfo, ui::Role::FmSweep, fmMixSweep, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmTime, fmSweepTime, kind);
+    }
 }
 
 #endif

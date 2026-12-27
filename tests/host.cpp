@@ -456,14 +456,14 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 150);
+    CHECK (count == 154);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
         clap_param_info info {};
         CHECK (m.params->get_info (m.plugin, i, &info));
         CHECK (seen.insert (info.id).second);
-        if (i >= 148) CHECK (info.id == 228 + (i - 148) && info.default_value == 0 && info.max_value == 1);
+        if (i >= 148) CHECK (info.id == 228 + (i - 148) && info.default_value == (i == 153 ? 0.75 : 0.0) && info.max_value == 1);
         CHECK (info.default_value >= info.min_value && info.default_value <= info.max_value);
         CHECK ((info.flags & CLAP_PARAM_IS_AUTOMATABLE) != 0);
         double v = 0.0;
@@ -917,10 +917,61 @@ void fmEngines()
         a.setup (patch);
         b.setup (patch);
         a.setup ({{"Data J", 0.}});
-        b.setup ({{"Data J", 0.}, {"FM A Mode", 1.}, {"FM B Mode", 1.}});
+        b.setup ({{"Data J", 0.}, {"FM A Mode", 1.}, {"FM B Mode", 1.}, {"FM Mix Sweep", 1.}, {"FM Width", 1.}, {"FM B1 Phase", .5}});
         a.render (.8, notes, l, r);
         b.render (.8, notes, l2, r2);
         CHECK (l == l2 && r == r2);
+    }
+    // The two 1x operators in 7 can cancel when B1 starts half a turn
+    // away and both sides meet at equal gain. Width acts on the sides only.
+    for (int phase = 0; phase < 2; ++phase)
+    {
+        Instance m;
+        m.setup (pureSine);
+        m.setup ({{"Data A", 6. / 7}, {"Data B", 6. / 22}, {"Data C", 3. / 22}, {"Data D", 3. / 22}, {"Data I", 6. / 22},
+                  {"Data H", std::atan (1.5) * 2 / 3.141592653589793}, {"FM B1 Phase", phase * 0.5},
+                  {"FM A Attack", 0}, {"FM B Attack", 0}, {"FM A End", 1}, {"FM B End", 1}});
+        m.render (.25, {{0, At::on, 69}}, l, r);
+        const auto tone = bins (l, 6000);
+        CHECK (tone[22] > 0.01 && (phase ? tone[11] < .0001 : tone[11] > .01));
+    }
+    {
+        const std::vector<std::pair<std::string, double>> motion {
+            {"Data A", 6. / 7}, {"Data H", .38}, {"FM A Mode", 1}, {"FM B1 Phase", .36},
+            {"FM Mix Sweep", -.69}, {"FM Sweep Time", .61}, {"Amp Release", .88}
+        };
+        const std::vector<At> notes {{7, At::on, 60}, {3809, At::on, 63}, {7171, At::off, 60}, {8807, At::off, 63}};
+        Instance narrow, plain;
+        narrow.setup (motion);
+        narrow.render (.45, notes, l, r, 64);
+        CHECK (l == r);
+        plain.setup (motion);
+        plain.setup ({{"FM Mix Sweep", 0.}});
+        plain.render (.45, notes, l2, r2);
+        CHECK (l != l2);
+        std::vector<float> wideL, wideR;
+        for (unsigned block : {1u, 37u, 64u, 257u})
+        {
+            Instance m;
+            m.setup (motion);
+            m.setup ({{"FM Width", .33}});
+            m.render (.45, notes, l2, r2, block);
+            CHECK (l2 != r2 && finite (l2) && finite (r2));
+            double err = 0.;
+            for (size_t j = 0; j < l.size(); ++j)
+                err = std::max (err, std::fabs (l[j] - .5 * (l2[j] + r2[j])));
+            CHECK (err < 1e-6);
+            if (block == 1) wideL = l2, wideR = r2;
+            else CHECK (wideL == l2 && wideR == r2);
+        }
+        Instance saved, back;
+        saved.setup (motion);
+        saved.setup ({{"FM Width", .33}});
+        const auto state = savedState (saved);
+        loadState (back, state);
+        CHECK (back.value ("FM Width") > .32 && back.value ("FM B1 Phase") > .35 && back.value ("FM Mix Sweep") < -.68);
+        loadState (back, stateWithout (state, {230, 231, 232, 233}));
+        CHECK (back.value ("FM Width") == 0 && back.value ("FM Mix Sweep") == 0 && back.value ("FM B1 Phase") == 0);
     }
     // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.
     for (int rate : { 44100, 48000 })

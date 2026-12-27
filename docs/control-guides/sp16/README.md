@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.13-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.14-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -54,6 +54,12 @@ On **FM ENV**, knob 5 now sets **A mode** or **B mode** for the next V2 note. Yo
 Projects without an engine marker open on **V1**. On V2, algorithm 4 takes Y from B1. In algorithm 7, turn **Mix** to X to hear A alongside C, or to Y to hear both B operators. Since 0.2.11, **Level** sets modulation depth. At zero the layers still ring. Set **End** to zero and shorten **Decay** to fade the selected layer sooner. A rings longer than B at the same setting. In 0.2.12 the layers start quieter and fade gently at first, then more quickly. Raise **End** to keep a layer audible.
 
 Check saved V2 sounds that use 7. For a brighter decay, raise **A End** a little. Turn **Detune** up gradually for faster beating. To soften the buzz around the middle of **Feedback**, turn it down.
+
+### Move the balance within a note
+
+In FM Tone V2, tap the selected **VOICE** tab to switch to bank 2. Knob 5 sets **B1 Phase**, the starting point of B1 within one cycle. Knob 6 sets **Width** for the stereo output. For the clearest change, play a sustained note in algorithm 7 with A and B1 tuned together. Move Mix until you hear part of the tone drop out, then change B1 Phase and strike the note again.
+
+On **LFO**, knob 5 sets **Mix sweep** and knob 6 sets **Sweep time**. Each note makes one triangle sweep and returns to the selected Mix. Positive sweeps head toward Y first and negative ones toward X. The usual LFO can still move another control. Phase, sweep and time apply to new notes. Width changes as you play. These four assignments replace the extra Machine, Volume and Cutoff shortcuts on those two encoder pages.
 
 ### Choose a drum's engine
 

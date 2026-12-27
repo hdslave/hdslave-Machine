@@ -31,7 +31,7 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         if (n <= 1)
         {
             for (unsigned i = 0; i < (n ? 4u : 6u); ++i) ids[i] = dataId (n * 6 + i);
-            if (n) ids[4] = ParamId::machine, ids[5] = volume;
+            if (n) ids[4] = fmB1Phase, ids[5] = fmWidth;
         }
         else if (n <= 3)
         {
@@ -43,7 +43,7 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         {
             for (unsigned i = 0; i < (n == 6 ? 4u : 6u); ++i)
                 ids[i] = (n == 4 ? filterFreq : n == 5 ? ampAttack : lfoSpeed) + i;
-            if (n == 6) ids[4] = filterFreq, ids[5] = volume;
+            if (n == 6) ids[4] = fmMixSweep, ids[5] = fmSweepTime;
         }
     }
     else if (n < mixPages)
@@ -121,14 +121,15 @@ Group group (Tab t)
 // stays on the tapped slot, independently of which sequence hits are sounding.
 struct Fields
 {
-    const Row* rows[dataCount] {};
+    const Row* rows[12] {};
     int n = 0;
     explicit Fields (const Plugin& p)
     {
         for (int i = 0; i < p.model.rowCount; ++i)
         {
             const Row& r = p.model.rows[i];
-            if (p.panel.tab == Tab::Voice ? r.role == Role::Data : p.panel.tab != Tab::Mix && r.group == group (p.panel.tab))
+            if (p.panel.tab == Tab::Voice ? (r.role == Role::Data || r.role == Role::FmPhase || r.role == Role::FmWidth)
+                                          : p.panel.tab != Tab::Mix && r.group == group (p.panel.tab))
                 rows[n++] = &r;
         }
     }
@@ -136,7 +137,7 @@ struct Fields
     // Where row `i` is on the knob pages: a machine that skips Data has fewer rows than places.
     int place (Tab tab, int i) const
     {
-        if (tab == Tab::Voice) return rows[i]->data;
+        if (tab == Tab::Voice) return rows[i]->role == Role::Data ? rows[i]->data : i;
         // The mode selectors share the last touchscreen row. Each belongs
         // on encoder 5 of its own four-control envelope bank.
         if (tab == Tab::Env) return rows[i]->data * 5 + (rows[i]->role == Role::FmMode ? 4 : i % 4);
@@ -147,7 +148,7 @@ struct Fields
     int knobAt (Tab tab, int i) const
     {
         const int at = place (tab, i);
-        return tab == Tab::Voice && at >= 10 ? -2 : at - bankAt (tab, i) * (tab == Tab::Env ? 5 : 6);
+        return tab == Tab::Voice && at >= 10 && rows[i]->role == Role::Data ? -2 : at - bankAt (tab, i) * (tab == Tab::Env ? 5 : 6);
     }
 };
 

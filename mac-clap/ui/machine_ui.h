@@ -16,7 +16,7 @@ enum class Role : uint8_t {
     FilterFreq, FilterReso, FilterType, FilterEnv, FilterAttack, FilterDecay,
     AmpAttack, AmpHold, AmpDecay, AmpRelease, AmpDrive, Volume,
     LfoSpeed, LfoDepth, LfoWave, LfoDest,
-    FmAttack, FmDecay, FmEnd, FmLevel, FmMode,
+    FmAttack, FmDecay, FmEnd, FmLevel, FmMode, FmPhase, FmWidth, FmSweep, FmTime,
 };
 
 struct Row {           // one parameter, as the list shows it
@@ -32,10 +32,11 @@ struct Row {           // one parameter, as the list shows it
     uint16_t steps;    // 0: continuous; else how many choices
 };
 
+inline constexpr int maxRows = 41; // FM Tone with both operator groups and the one-shot MIX controls
 struct Model {         // what the engine says, each paint
     uint8_t machine;   // stable machine number, in ui/kinds.h order
     uint8_t rowCount;
-    Row rows[40];
+    Row rows[maxRows];
     float voices[8];        // each voice's level now (FM: its 8 voices; a drum: [0]; KIT: each slot), 0..1
     uint8_t kitSlot;        // KIT: the slot shown, 0-7
     uint8_t kitMachines[8]; // KIT: a machine number from slotKinds in ui/kinds.h
