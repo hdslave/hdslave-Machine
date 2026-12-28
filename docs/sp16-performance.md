@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.15](#fm-tone-v2-release-and-width-0215) and [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.16](#fm-tone-v2-air-and-release-peaks-0216), [0.2.15](#fm-tone-v2-release-and-width-0215) and [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -433,3 +433,60 @@ The early test releases MIDI 60 at the same offset as the eight-note test. The l
 In a separate run with one stack layout, disabling Focus on the new patch took the late mean to 18,875. Turning off Release Mix alone took it to 20,359. Release Mix settles once the amp drops to one fifth of its first release level. That lets the steady mixer resume while the voice still rings.
 
 All 186 SP-16 fingerprints matched the previous build. The optimized build matched all 47 workload hashes with the same controls before optimization. The 37- and 64-frame stereo renders agree across the optimization and with the previous build at its original settings.
+
+## FM TONE V2 Air and release peaks (0.2.16)
+
+The left number uses 0.2.15-sp16.1 (`393dc3e`, SHA-256 `5e4b767160a582dec7004e11eeeb9ca1fe8344e1708cc0d5488faa295a16c821`). The right number uses 0.2.16-sp16.1 (SHA-256 `dfd0ab6ea978aea98f83d4c396e85556555e085897b8eb6dec96597fc7647b24`). The Cortex-A9 QEMU fixture covers 145 consecutive 64-frame callbacks at 44.1 kHz per test, over two stack layouts. Mean and peak count ARM instructions per callback. Worst two and worst eight sum adjacent callbacks. L1 D and L1 I are modeled mean data and instruction cache misses per callback. These figures cannot establish the time the SP-16 spends in the plug-in.
+
+### Same settings
+
+The first table holds the parameters fixed. The gate cases release eight notes at frame 7 in callback 128. The last six rows use algorithm 7, Gate A and B1 Phase at 32%. Where enabled, Width is 27.355%, Mix Sweep is −73% over 1.19 s, Release Mix is +49.5% and Focus is 100%. Air defaults to zero.
+
+| Test | Mean | Peak | Peak change | Worst two | Worst eight | L1 D | L1 I |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Held chord | 91,899 → 92,674 | 91,908 → 92,683 | +0.84% | 183,807 → 185,357 | 735,201 → 741,401 | 28.2 → 11.8 | 10.8 → 135.5 |
+| Replace chord | 93,712 → 94,501 | 208,650 → 210,265 | +0.77% | 397,125 → 400,283 | 996,915 → 1,005,107 | 62.8 → 46.3 | 12.6 → 138.8 |
+| Volume every sample | 99,272 → 99,561 | 1,156,995 → 1,087,363 | −6.02% | 1,252,878 → 1,184,021 | 1,804,272 → 1,740,065 | 29.7 → 14.0 | 11.8 → 172.8 |
+| FM Bell | 75,175 → 74,478 | 75,175 → 74,478 | −0.93% | 150,350 → 148,956 | 601,400 → 595,824 | 2.4 → 2.5 | 2.5 → 16.4 |
+| Gate A | 98,436 → 98,614 | 133,500 → 128,839 | −3.49% | 235,977 → 230,843 | 850,839 → 842,867 | 18.8 → 19.9 | 17.2 → 137.7 |
+| Gate B | 99,727 → 99,887 | 133,844 → 129,167 | −3.49% | 236,321 → 231,171 | 851,183 → 843,195 | 20.3 → 27.9 | 17.1 → 139.8 |
+| Gate A and B | 96,665 → 96,843 | 132,668 → 128,007 | −3.51% | 235,145 → 230,011 | 850,007 → 842,035 | 18.9 → 19.4 | 17.3 → 137.8 |
+| Fixed mix | 98,436 → 98,614 | 133,500 → 128,839 | −3.49% | 235,977 → 230,843 | 850,839 → 842,867 | 18.9 → 20.0 | 17.2 → 137.7 |
+| Sweep | 101,726 → 102,048 | 136,878 → 132,377 | −3.29% | 242,581 → 237,751 | 876,799 → 869,995 | 34.5 → 19.2 | 24.6 → 144.2 |
+| Width | 103,385 → 103,668 | 138,821 → 134,139 | −3.37% | 246,244 → 241,195 | 890,782 → 883,531 | 39.0 → 36.8 | 39.4 → 177.7 |
+| Width and sweep | 106,674 → 107,101 | 142,199 → 137,677 | −3.18% | 252,848 → 248,103 | 916,742 → 910,659 | 55.2 → 37.5 | 44.9 → 188.3 |
+| Width, Release Mix and Focus | 99,095 → 99,572 | 140,767 → 136,271 | −3.19% | 254,622 → 250,307 | 937,762 → 934,533 | 42.2 → 33.3 | 38.2 → 204.6 |
+| All four controls | 108,551 → 109,140 | 144,145 → 139,809 | −3.01% | 257,072 → 252,917 | 934,644 → 931,575 | 55.9 → 36.8 | 45.0 → 215.1 |
+
+### Single note
+
+The next two tables compare the previous fit with the current one, including Air at 100%. The first table plays MIDI 60 at velocity 0.8. Short gates release about 186 ms after note-on while Mix Sweep is active. The timed rows use a 2.51 s gate. The labels show seconds from note-on.
+
+| Test | Mean | Peak | Peak change | Worst two | Worst eight | L1 D | L1 I |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Short gate, mono | 11,733 → 11,767 | 16,266 → 15,767 | −3.07% | 28,686 → 28,164 | 103,206 → 102,546 | 2.7 → 5.1 | 7.0 → 79.3 |
+| Short gate, stereo | 18,138 → 18,309 | 23,058 → 22,572 | −2.11% | 41,976 → 41,625 | 155,484 → 155,943 | 9.3 → 11.8 | 27.4 → 144.8 |
+| 3.14–3.35 s | 20,427 → 20,581 | 20,624 → 20,759 | +0.65% | 41,050 → 41,320 | 163,606 → 164,936 | 10.2 → 10.4 | 28.1 → 136.7 |
+| 3.72–3.93 s | 20,426 → 20,651 | 20,426 → 20,659 | +1.14% | 40,852 → 41,318 | 163,408 → 165,272 | 10.3 → 10.6 | 27.9 → 136.5 |
+| 4.11–4.32 s | 20,317 → 20,675 | 20,426 → 20,675 | +1.22% | 40,852 → 41,350 | 163,408 → 165,400 | 9.9 → 10.0 | 28.0 → 136.5 |
+
+### Eight notes
+
+The stack plays MIDI 48, 55, 60, 62, 64, 67, 71 and 74 at full velocity. Both fits use the same reduced level for chords. The 2.51 s gate row straddles the release itself, at frame 35 of callback 128.
+
+| Test | Mean | Peak | Peak change | Worst two | Worst eight | L1 D | L1 I |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Short gate | 88,735 → 89,146 | 121,569 → 117,569 | −3.29% | 216,024 → 212,061 | 782,754 → 779,013 | 13.9 → 20.9 | 32.6 → 207.7 |
+| 2.51 s gate | 105,104 → 103,806 | 136,404 → 129,742 | −4.88% | 246,815 → 239,658 | 912,377 → 906,306 | 19.8 → 26.7 | 40.0 → 213.8 |
+| 3.72–3.93 s | 108,479 → 109,012 | 108,479 → 109,076 | +0.55% | 216,958 → 218,152 | 867,832 → 872,608 | 18.8 → 32.0 | 32.9 → 210.5 |
+| 4.11–4.32 s | 107,622 → 109,092 | 108,479 → 109,092 | +0.57% | 216,958 → 218,184 | 867,832 → 872,736 | 17.8 → 30.6 | 33.0 → 210.5 |
+
+### Implementation and limits
+
+A note-off can split an audio block in the middle of a four-sample group. The decimator shifts just the valid lanes into its history. The width taps compute the final group together on ARMv7 and advance by the number of frames actually used. Algorithm 7 skips the unused B1 modulation depth. The paired operator envelopes and shared amp decay update adjacent samples together in the original multiplication order.
+
+All 186 reference hashes on each target stayed fixed. The optimized version matched a build with only the intended sound changes across the stress cases, including audio with Air on. The full-note comparison also matched across 37- and 64-frame host buffers.
+
+On the eight-note 2.51 s gate, changing the fit and the engine together reduces the release peak by 4.88%. The optimization alone reduces it by 3.53% against the same patch with the new sound and the previous inner loops. In the last window the new fit costs 0.57% more at peak and 1.37% more on average. At fixed settings with all four controls, the release peak falls 3.01% while the mean rises 0.54%.
+
+The data cache and instruction cache move in different directions. With all four controls the modeled instruction-cache misses rise from 45 to 215 per call on average. With a volume change on every sample the worst callback still exceeds one million instructions. A smaller loop reduced instruction misses but raised the peak on the moving-mix release and increased the held chord cost by another 2%. This build keeps the faster release path. Check repeated chords, rapid automation and the end of the fade on hardware before relying on these savings.

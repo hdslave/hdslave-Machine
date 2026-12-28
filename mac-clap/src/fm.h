@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -219,14 +220,16 @@ struct Width
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
         alignas (16) float side[most];
         ring[size] = ring[0];
-        const uint32_t batch = n & ~3u;
+        const uint32_t batch = (n + 3) & ~3u;
         for (uint32_t i = 0; i < batch; i += 4)
         {
             const auto a = tap4 (0, 8.3f, i), b = tap4 (1, 14.7f, i);
             simd::store (side + i, vsubq_f32 (a, b));
         }
-        for (uint32_t i = batch; i < n; ++i)
-            side[i] = tap (0, 8.3f, i) - tap (1, 14.7f, i);
+        // A note-off can split the last group. Discard the padded
+        // positions and continue from the first unplayed frame.
+        phase[0] -= inc[0] * (batch - n);
+        phase[1] -= inc[1] * (batch - n);
 #endif
         for (uint32_t i = 0; i < n; ++i)
         {
@@ -460,10 +463,31 @@ struct State
     // Settle at one fifth of that level. This leaves the rest of the
     // fade at a fixed balance, with no more per-tick gain changes.
     float releaseMix = 0.0f, releaseScale = 0.0f;
+    float air = 0.0f, airCut = 0.0f, airTail = 0.0f;
     float released (float base, float amp)
     {
         if (releaseScale == 0.0f) releaseScale = 1.0f / std::max (amp, 1e-8f);
-        const float t = std::clamp (1.25f * (1.0f - amp * releaseScale), 0.0f, 1.0f);
+        const float level = amp * releaseScale;
+        // Let the low end recede after the first 20 dB of release.
+        // Change only the existing DC blocker, on the same control grid
+        // as the mix. The coefficient is held across host splits.
+        if (air > 0.0f && level < 0.1f)
+        {
+            const float fade = 1.0f - std::sqrt (10.0f * level);
+            airCut = air * std::min (0.55f, fade * fade);
+            // Bend toward silence only in the last part of the fade.
+            // Stay relative to the key-up level even on a short note.
+            const float tail = std::max (0.0f, 1.0f - 62.0f * level);
+            airTail = air * tail * tail;
+        }
+        if (releaseMix == 0.0f) return base;
+        // ARM64 used one rounding for the release mix before Air
+        // needed a separate copy of the normalized amp level.
+#if defined(__aarch64__) && defined(__ARM_FEATURE_FMA)
+        const float t = std::clamp (1.25f * std::fma (-amp, releaseScale, 1.0f), 0.0f, 1.0f);
+#else
+        const float t = std::clamp (1.25f * (1.0f - level), 0.0f, 1.0f);
+#endif
         return std::clamp (base + releaseMix * (t * t), 0.0f, 1.0f);
     }
     float mixAt (float base, uint32_t frames)
@@ -641,22 +665,34 @@ inline void halve (Past& s, const float* in, float* out, uint32_t n)
 {
     using namespace simd;
     F e2 = load (s.even), e1 = load (s.even + 4), o3 = load (s.odd), o2 = load (s.odd + 4), o1 = load (s.odd + 8);
-    if (n % 4 != 0)
-    {
-        // The past ends inside four: it is put together here, and the loop runs on past it.
-        float even[8 + most], odd[12 + most];
-        std::copy (s.even, s.even + 8, even), std::copy (s.odd, s.odd + 12, odd);
-        for (uint32_t i = 0; i < n; ++i) even[8 + i] = in[2 * i], odd[12 + i] = in[2 * i + 1];
-        std::copy (even + n, even + n + 8, s.even), std::copy (odd + n, odd + n + 12, s.odd);
-    }
-    for (uint32_t i = 0; i < n; i += 4)
+    uint32_t i = 0;
+    for (; i + 4 <= n; i += 4)
     {
         F e0, o0;
         split (in + 2 * i, e0, o0);
         store (out + i, halved (e2, e1, o3, o2, o1, o0));
         e2 = e1, e1 = e0, o3 = o2, o2 = o1, o1 = o0;
     }
-    if (n % 4 != 0) return;
+    if (i < n)
+    {
+        // The mixer pads the last four. Shift only the real samples
+        // into history when an event cuts across a group.
+        F e0, o0;
+        split (in + 2 * i, e0, o0);
+        store (out + i, halved (e2, e1, o3, o2, o1, o0));
+        auto save = [&] (auto offset) {
+            constexpr int k = decltype (offset)::value;
+            store (s.even, onward<k> (e2, e1));
+            store (s.even + 4, onward<k> (e1, e0));
+            store (s.odd, onward<k> (o3, o2));
+            store (s.odd + 4, onward<k> (o2, o1));
+            store (s.odd + 8, onward<k> (o1, o0));
+        };
+        if (n - i == 1) save (std::integral_constant<int, 1> {});
+        else if (n - i == 2) save (std::integral_constant<int, 2> {});
+        else save (std::integral_constant<int, 3> {});
+        return;
+    }
     store (s.even, e2), store (s.even + 4, e1);
     store (s.odd, o3), store (s.odd + 4, o2), store (s.odd + 8, o1);
 }
@@ -791,11 +827,23 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         const float32x2_t one = vdup_n_f32 (1.0f), end = vld1_f32 (shape.end);
         const float32x2_t loss = vsub_f32 (one, vld1_f32 (shape.decay));
         const float32x2_t speed = { 0.75f, 1.0f }, bend = { 0.9375f, 0.875f };
-        for (uint32_t i = 0; i < n; ++i)
-        {
+        auto fall = [&] () {
             const float32x2_t rate = vmul_f32 (speed, vmls_f32 (one, bend, e));
             const float32x2_t keep = vmls_f32 (one, rate, loss);
             e = vmla_f32 (end, vsub_f32 (e, end), keep);
+            return e;
+        };
+        uint32_t i = 0;
+        for (; i + 2 <= n; i += 2)
+        {
+            const auto firstPair = fall();
+            const auto pair = vuzp_f32 (firstPair, fall());
+            vst1_f32 (level[0] + i, pair.val[0]);
+            vst1_f32 (level[1] + i, pair.val[1]);
+        }
+        if (i < n)
+        {
+            fall();
             vst1_lane_f32 (level[0] + i, e, 0);
             vst1_lane_f32 (level[1] + i, e, 1);
         }
@@ -840,7 +888,9 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     for (int k = 0; exact && k < 3; ++k)
     {
         const uint8_t op = (uint8_t) (1u << (k + 1));
-        if (! (path.live & s.active & op)) continue;
+        // In algorithm 7 the B1 output goes straight to the mixer.
+        // Only A and B2 need doubled-rate modulation depths.
+        if (! (path.live & s.active & op) || (shape.paired && op == bit (B1))) continue;
         // Smooth changes in knob level and high-note limiting while the envelope moves.
         const Response& a = s.previous[k];
         const Response& b = s.level[k];

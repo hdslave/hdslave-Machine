@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.15-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.16-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -28,7 +28,7 @@ Changing engines loads that engine’s default voice controls. Your filter, amp 
 | Change its value | Drag right or up to increase it, left or down to decrease it. Turn the selector for fine adjustments. |
 | Find the default | Look for the short mark below the slider. |
 | Use a hardware knob | Match its number to the badge beside the control. |
-| Switch knob banks | Tap the active **VOICE**, **SLOT** or **FM ENV** tab again when it shows a bank number. You can also tap a label with double chevrons. |
+| Switch knob banks | Tap the active **VOICE**, **SLOT**, **AMP** or **FM ENV** tab again when it shows a bank number. You can also tap a label with double chevrons. |
 | Choose from a list | Tap the value beside a downward triangle. A small slip of the finger still counts as a tap. Tap an option to apply it. |
 
 The host controls which knob bank is active and can override a request from Machine.
@@ -62,6 +62,12 @@ In FM Tone V2, tap the selected **VOICE** tab to switch to bank 2. Knob 5 sets *
 On **LFO**, knob 5 sets **Mix sweep** and knob 6 sets **Sweep time**. Each note makes one triangle sweep and returns to the selected Mix. Positive sweeps head toward Y first and negative ones toward X. The usual LFO can still move another control. Phase, sweep and time apply to new notes. Width changes as you play. These four assignments replace the extra Machine, Volume and Cutoff shortcuts on those two encoder pages.
 
 On **FM ENV**, knob 6 replaces the duplicate Mix shortcuts in 0.2.15. Bank 1 sets **Rel Mix** and bank 2 sets **Focus**. Both start at zero. For a brighter tail on algorithm 7, raise A End, set Mix near X, set Rel Mix to +40 and play a note with a long amp release. Listen for more of the B pair after you lift the key. Negative values pull toward X. Strike again after changing Rel Mix. With Width up, turn Focus while playing to center the bass and bring the stereo image inward as the last note fades.
+
+For FM Tone V2, tap **AMP** a second time to reach the release controls. Set **Air** before striking the note. Compare 0 with 100 using a long release. The low end recedes once the note has fallen by 20 dB, then the level drops faster near silence. With Width and Focus up, the stereo image opens again at the very end. The sustain pedal holds off the change.
+
+| Knob 1 | Knob 2 | Knob 3 | Knob 4 | Knob 5 | Knob 6 |
+| --- | --- | --- | --- | --- | --- |
+| Air | Rel Mix | Width | Focus | Release | Volume |
 
 ### Choose a drum's engine
 

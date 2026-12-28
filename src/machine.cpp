@@ -702,6 +702,7 @@ void fillModel (Plugin& p)
     addShared (p, ui::Group::Amp, ui::Role::AmpRelease, ampRelease, kind);
     addShared (p, ui::Group::Amp, ui::Role::AmpDrive, ampDrive, kind);
     addShared (p, ui::Group::Amp, ui::Role::Volume, volume, kind);
+    if (kind == fmTone) addShared (p, ui::Group::Amp, ui::Role::FmAir, fmAir, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoSpeed, lfoSpeed, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoDepth, lfoDepth, kind);
     addShared (p, ui::Group::Lfo, ui::Role::LfoWave, lfoWave, kind);

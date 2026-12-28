@@ -315,7 +315,7 @@ public:
             const float focus = v[ParamId::fmFocus];
             if (stereo && focus > 0.0f && (boundary || !fmWidthBus.valid))
             {
-                float level = 0.0f;
+                float level = 0.0f, air = 0.0f;
                 for (const auto& voice : voices)
                     if (voice.on && voice.kind == fmTone && voice.engine != drums::v1)
                     {
@@ -324,9 +324,23 @@ public:
                             level = 1.0f;
                             break;
                         }
-                        level = std::max (level, voice.amp);
+                        if (voice.amp > level)
+                        {
+                            level = voice.amp;
+                            air = fmStates[&voice - voices].air;
+                        }
                     }
-                fmWidthBus.narrow = 0.85f * (1.0f - std::sqrt (std::sqrt (level)));
+                const float height = std::sqrt (std::sqrt (level));
+                fmWidthBus.narrow = 0.85f * (1.0f - height);
+                // With Air, tuck the moving taps behind the tonal decay,
+                // then let the very last reflections spread a little.
+                // The width bus slews the result between control points.
+                if (air > 0.0f && height < 0.50f)
+                {
+                    const float tuck = std::min (1.0f, (0.50f - height) * 8.0f);
+                    const float spread = std::clamp ((0.32f - height) * 7.0f, 0.0f, 1.0f);
+                    fmWidthBus.narrow += air * (0.12f * tuck - 0.34f * spread);
+                }
             }
             for (auto& voice : voices)
                 if (voice.on)
@@ -553,6 +567,7 @@ private:
             voice.ph[fm::B1] = dsp::turns (v[ParamId::fmB1Phase]);
             auto& fmVoice = fmStates[&voice - voices];
             fmVoice.releaseMix = v[ParamId::fmReleaseMix];
+            fmVoice.air = v[ParamId::fmAir];
             fmVoice.depthMix = v[ParamId::fmMixSweep];
             if (fmVoice.depthMix != 0.0f)
                 fmVoice.step = invRate / std::max (0.005f, timeSeconds (v[ParamId::fmSweepTime]));
@@ -732,7 +747,7 @@ private:
 
         if (second)
         {
-            settle (voice, finishVoice (voice, patch, buf, left, right, n, boundary, subEnd, at, ! fm2), machineDone, subEnd);
+            settle (voice, finishVoice (voice, patch, buf, left, right, n, boundary, subEnd, at, fm2), machineDone, subEnd);
             return;
         }
 
@@ -871,12 +886,24 @@ private:
     }
     // A voice of a second engine, after its machine (finish.h).
     [[gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, const float* x, float* left, float* right, uint32_t n, bool boundary,
-                                         bool subEnd, uint32_t at, bool drives)
+                                         bool subEnd, uint32_t at, bool fm2)
     {
         const bool slot = voice.slot >= 0;
+        float release = ampReleaseCoef;
+        if (fm2)
+        {
+            const float tail = fmStates[&voice - voices].airTail;
+            if (tail > 0.0f)
+            {
+                // Interpolate toward six times the release rate, with
+                // the same single multiplication per envelope sample.
+                const float square = release * release;
+                release += tail * (square * square * square - release);
+            }
+        }
         const finish::Section section { cutoffOct, envOct, reso, openOct, rate, filterAttackStep, filterDecayCoef, ampAttackStep, ampDecayCoef,
-                                        ampReleaseCoef, driveGain, driveMakeup, voice.velocity * volumeNow * (slot ? patch.level : 1.0f),
-                                        slot ? patch.panL : 1.0f, slot ? patch.panR : 1.0f, ampHoldFrames, filterKind, ampInf, driving && drives };
+                                        release, driveGain, driveMakeup, voice.velocity * volumeNow * (slot ? patch.level : 1.0f),
+                                        slot ? patch.panL : 1.0f, slot ? patch.panR : 1.0f, ampHoldFrames, filterKind, ampInf, driving && ! fm2 };
         return finish::voice (voice, finishStates[&voice - voices], lastFilter, section, x, left, right, n, boundary, subEnd, at);
     }
     void settle (Voice& voice, float peak, bool machineDone, bool subEnd)
@@ -929,7 +956,7 @@ private:
             // Move the center of the sweep. A sweep pinned to an endpoint
             // can leave the silent path asleep until it actually crosses back.
             float base = p.knob[7];
-            if (state.releaseMix != 0.0f && voice.ampStage == Voice::release)
+            if (voice.ampStage == Voice::release && (state.releaseMix != 0.0f || state.air > 0.0f))
                 base = state.released (base, voice.amp);
             const float mix = state.mixAt (base, sub - at);
             if (mixFor != mix)
@@ -972,7 +999,7 @@ private:
         if (harm != 0.0f) (harm < 0.0f ? set.carrier : set.modulator) = fmWave.get (std::fabs (harm) * (float) (fm::waveCount - 1));
         set.partials = harm < 0.0f ? fm::partialsLeft ((float) set.inc[0] * (2.0f / 4294967296.0f)) : 1.0f;
         set.feedback = feedTurns;
-        fm::render (state, set, shape, voice.ph, voice.e, voice.fmStage, out, n, at, dcCoef);
+        fm::render (state, set, shape, voice.ph, voice.e, voice.fmStage, out, n, at, dcCoef - state.airCut * (2.0f * dsp::pi * 140.0f * invRate));
     }
 
     // FM TONE's first engine: four sine operators in the algorithm ALGO, the modulators' levels from FM ENV A and B.

@@ -456,7 +456,7 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 156);
+    CHECK (count == 157);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -469,6 +469,7 @@ void parameters()
         double v = 0.0;
         CHECK (m.params->get_value (m.plugin, info.id, &v) && v == info.default_value);
     }
+    CHECK (m.id ("FM Air") == 236 && m.value ("FM Air") == 0.);
     CHECK (m.id ("FM Release Mix") == 234 && m.id ("FM Focus") == 235);
     CHECK (m.id ("FM A Mode") == 228 && m.id ("FM B Mode") == 229);
     CHECK (m.text ("FM A Mode", 0) == "TRIG" && m.text ("FM B Mode", 1) == "GATE");
@@ -988,16 +989,51 @@ void fmEngines()
             if (block == 1) focusedL = l, focusedR = r;
             else CHECK (focusedL == l && focusedR == r);
         }
+        // The brightness change follows the amp after release. Test
+        // off-grid note-offs, pedal deferral and a controller moving
+        // during a held note (the next note reads the new setting).
+        std::vector<float> airy;
+        const std::vector<At> fade {{11, At::on, 48}, {3703, At::off, 48}};
+        for (unsigned block : {1u, 37u, 64u, 257u})
+        {
+            Instance m, ref;
+            for (Instance* x : {&m, &ref})
+            {
+                x->setup (motion);
+                x->setup ({{"Amp Release", .65}, {"FM Release Mix", .38}});
+            }
+            m.setup ({{"FM Air", .9}});
+            ref.render (.43, fade, l, r, block);
+            m.render (.43, fade, l2, r2, block);
+            CHECK (l != l2 && l2 == r2 && finite (l2));
+            CHECK (std::equal (l.begin(), l.begin() + 4500, l2.begin()));
+            CHECK (rms (l2, 17000, 19000) < 0.25 * rms (l, 17000, 19000));
+            if (block == 1) airy = l2;
+            else CHECK (airy == l2);
+        }
+        Instance sustained, lateEdit;
+        for (Instance* x : {&sustained, &lateEdit})
+        {
+            x->setup (motion);
+            x->setup ({{"Amp Release", .65}, {"FM Release Mix", .38}, {"FM Air", .9}});
+        }
+        sustained.render (.43, {{11, At::on, 48}, {700, At::midi, 0, 0, "", {0xb0, 64, 127}},
+                                {2047, At::off, 48}, {3703, At::midi, 0, 0, "", {0xb0, 64, 0}}}, l, r, 37);
+        lateEdit.render (.43, {{11, At::on, 48}, {801, At::param, 0, 0., "FM Air"}, {3703, At::off, 48}}, l2, r2, 64);
+        CHECK (l == airy && l2 == airy);
         Instance saved, back;
         saved.setup (motion);
-        saved.setup ({{"FM Width", .33}, {"FM Focus", .98}, {"FM Release Mix", -.42}});
+        saved.setup ({{"FM Width", .33}, {"FM Focus", .98}, {"FM Release Mix", -.42}, {"FM Air", .64}});
         const auto state = savedState (saved);
         loadState (back, state);
         CHECK (back.value ("FM Width") > .32 && back.value ("FM B1 Phase") > .35 && back.value ("FM Mix Sweep") < -.68);
         CHECK (back.value ("FM Release Mix") < -.41 && back.value ("FM Focus") > .97);
-        loadState (back, stateWithout (state, {234, 235}));
+        CHECK (back.value ("FM Air") > .63);
+        loadState (back, stateWithout (state, {236}));
+        CHECK (back.value ("FM Air") == 0. && back.value ("FM Focus") > .97);
+        loadState (back, stateWithout (state, {234, 235, 236}));
         CHECK (back.value ("FM Width") > .32 && back.value ("FM Release Mix") == 0 && back.value ("FM Focus") == 0);
-        loadState (back, stateWithout (state, {230, 231, 232, 233, 234, 235}));
+        loadState (back, stateWithout (state, {230, 231, 232, 233, 234, 235, 236}));
         CHECK (back.value ("FM Width") == 0 && back.value ("FM Mix Sweep") == 0 && back.value ("FM B1 Phase") == 0);
     }
     // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.

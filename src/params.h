@@ -16,9 +16,9 @@
 
 #ifndef MACHINE_VERSION
 #if MACHINE_SP16
-#define MACHINE_VERSION "0.2.15-sp16.1"
+#define MACHINE_VERSION "0.2.16-sp16.1"
 #else
-#define MACHINE_VERSION "0.2.15"
+#define MACHINE_VERSION "0.2.16"
 #endif
 #endif
 
@@ -350,7 +350,7 @@ enum : uint32_t
     kitEnd = kitBase + kitSlots * kitStride,
     fmAMode = kitEnd, fmBMode, // 228, 229, appended after all KIT fields
     fmB1Phase, fmWidth, fmMixSweep, fmSweepTime, // 230-233
-    fmReleaseMix, fmFocus, // 234, 235
+    fmReleaseMix, fmFocus, fmAir, // 234-236
     end,
 };
 }
@@ -485,6 +485,7 @@ struct ParamTable
         add (fmSweepTime, "FM Sweep Time", "SWP TIME", "LFO", 0, 1, 0.75f, ParamKind::continuous, Text::time);
         add (fmReleaseMix, "FM Release Mix", "REL MIX", "FM Env", -1, 1, 0, ParamKind::continuous, Text::signedUnit);
         add (fmFocus, "FM Focus", "FOCUS", "FM Env", 0, 1, 0, ParamKind::continuous, Text::unit);
+        add (fmAir, "FM Air", "AIR", "Amp", 0, 1, 0, ParamKind::continuous, Text::unit);
     }
 };
 inline const ParamTable params {};

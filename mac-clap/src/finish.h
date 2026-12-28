@@ -150,6 +150,19 @@ void levels (V& voice, const Section& s, float* level, uint32_t n)
             case V::release:
             {
                 const float falls = stage == V::decay ? s.ampFalls : s.ampReleases;
+                // The decay coefficient is in [0, 1]. A group can only
+                // cross the silence threshold if its last sample does.
+                // Keep all four multiplications in their original order.
+                for (; i + 4 <= n; i += 4)
+                {
+                    const float b = a * falls, c = b * falls, d = c * falls, e = d * falls;
+                    if (e < gone) break;
+                    level[i] = b;
+                    level[i + 1] = c;
+                    level[i + 2] = d;
+                    level[i + 3] = e;
+                    a = e;
+                }
                 for (; i < n && stage != V::ended; level[i++] = a)
                     if ((a *= falls) < gone) stage = V::ended;
                 break;
@@ -246,7 +259,7 @@ Loudest pass (const Pass& p, State& own, const float* x, const float* level, flo
     for (uint32_t g = from; g < end; g += 4)
     {
         const bool whole = ! cut || (g >= at && g + 4 <= end);
-        alignas (16) float in[4], amp[4] {}, l[4] {}, r[4] {};
+        alignas (16) float in[4], amp[4], l[4], r[4];
         const float *pin = in, *pamp = amp;
         float *pl = l, *pr = r;
         if (whole) pin = x + (g - at), pamp = level + (g - at), pl = left + (g - at), pr = right + (g - at);
@@ -257,8 +270,9 @@ Loudest pass (const Pass& p, State& own, const float* x, const float* level, flo
                 const bool mine = g + k >= at && g + k < end;
                 in[k] = mine ? x[g + k - at] : g + k < at ? own.waiting[k] : 0.0f;
                 if (mine) amp[k] = level[g + k - at], l[k] = left[g + k - at], r[k] = right[g + k - at];
+                else amp[k] = l[k] = r[k] = 0.0f;
             }
-            std::memcpy (own.waiting, in, sizeof (in));
+            if (g + 4 > end) std::memcpy (own.waiting, in, sizeof (in));
         }
         F y = load (pin);
         if (filters)

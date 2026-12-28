@@ -10,7 +10,8 @@ using ui::draw::Raster;
 using ui::draw::Ink;
 constexpr auto none = CLAP_INVALID_ID;
 constexpr int kitPages = 7, mixPages = kitPages + 2 * kitSlots;
-constexpr uint32_t kickPages = mixPages + kitSlots, pages = kickPages + 2;
+constexpr uint32_t kickPages = mixPages + kitSlots, tailPage = kickPages + 2, pages = tailPage + 1;
+constexpr uint32_t tailControls[] = { ParamId::fmAir, ParamId::fmReleaseMix, ParamId::fmWidth, ParamId::fmFocus, ParamId::ampRelease, ParamId::volume };
 constexpr const char* tabName[] = {"VOICE", "FM ENV", "MIX", "FILTER", "AMP", "LFO"};
 
 Plugin& get (const void* plugin) { return of (static_cast<const clap_plugin*> (plugin)); }
@@ -23,7 +24,7 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
     page->page_id = n;
     auto& ids = page->param_ids;
     std::fill (std::begin (ids), std::end (ids), none);
-    std::snprintf (page->section_name, sizeof (page->section_name), "%s", n < kitPages ? "Machine" : "Kit");
+    std::snprintf (page->section_name, sizeof (page->section_name), "%s", n < kitPages || n == tailPage ? "Machine" : "Kit");
     if (n < kitPages)
     {
         constexpr const char* names[] = {"Voice A-F", "Voice G-J", "FM Env A", "FM Env B", "Filter", "Amp", "LFO"};
@@ -52,6 +53,11 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         std::snprintf (page->page_name, sizeof (page->page_name), "Slot %u %s", slot + 1, bank ? "G-J" : "A-F");
         for (unsigned i = 0; i < (bank ? 4u : 6u); ++i) ids[i] = kitDataId (slot, bank * 6 + i);
         if (bank) ids[4] = kitId (slot, kitLevel), ids[5] = kitId (slot, kitPan);
+    }
+    else if (n == tailPage)
+    {
+        std::snprintf (page->page_name, sizeof (page->page_name), "FM Tail");
+        std::copy (std::begin (tailControls), std::end (tailControls), ids);
     }
     else if (n >= kickPages) // RESO KICK's ENGINE, its eleventh Data: the slots', then the machine's own
     {
@@ -85,6 +91,12 @@ uint32_t firstPage (const Plugin& p)
         case Tab::Mix: return mixPages + p.slotPicked;
         default: return p.panel.kind == kit ? kitPages + p.slotPicked * 2 : 0;
     }
+}
+
+// Keep the Kit and Kick page IDs fixed. FM Tail follows them.
+uint32_t bankPage (const Plugin& p, bool second)
+{
+    return second && p.panel.tab == Tab::Amp ? tailPage : firstPage (p) + second;
 }
 
 void suggest (Plugin& p, uint32_t page, bool force = false)
@@ -132,6 +144,12 @@ struct Fields
                                           : p.panel.tab != Tab::Mix && r.group == group (p.panel.tab))
                 rows[n++] = &r;
         }
+        // Bring the three related controls beside Air on FM's amp page.
+        // The last two encoders reuse the visible Release and Volume.
+        if (p.panel.tab == Tab::Amp && n == 7 && rows[6]->id == ParamId::fmAir)
+            for (int k = 1; k < 4; ++k)
+                for (int i = 0; i < p.model.rowCount; ++i)
+                    if (p.model.rows[i].id == tailControls[k]) rows[n++] = &p.model.rows[i];
     }
     int lines() const { return (n + 1) / 2; }
     // Where row `i` is on the knob pages: a machine that skips Data has fewer rows than places.
@@ -169,7 +187,7 @@ void chooseTab (Plugin& p, Tab tab, bool toggle)
     int first = 0;
     while (second && !f.bankAt (tab, first)) ++first;
     a.focus = !f.n ? kitId (p.slotPicked, ParamId::kitLevel) : f.rows[first]->id;
-    suggest (p, base + second, true);
+    suggest (p, bankPage (p, second), true);
 }
 
 void sync (Plugin& p)
@@ -252,7 +270,7 @@ void focus (Plugin& p, uint32_t id)
     a.invalid = true;
     Fields f (p);
     for (int i = 0; i < f.n; ++i)
-        if (f.rows[i]->id == id) suggest (p, firstPage (p) + f.bankAt (a.tab, i));
+        if (f.rows[i]->id == id) suggest (p, bankPage (p, f.bankAt (a.tab, i)));
 }
 
 int steps (const Plugin& p, uint32_t id)
@@ -547,7 +565,9 @@ uint32_t render (const void* plugin, const sixteen_screen_surface_t* surface, bo
                 if (!full && old.id == row.id && old.value == row.value && !std::strcmp (old.name, row.name) && !std::strcmp (old.text, row.text)) continue;
                 Rect b = fieldRect (f, i);
                 const int bank = f.bankAt (a.tab, i);
-                const int knob = a.page == firstPage (p) + bank ? f.knobAt (a.tab, i) : -1;
+                int knob = a.page == bankPage (p, bank) ? f.knobAt (a.tab, i) : -1;
+                if (a.page == tailPage && row.id == ParamId::ampRelease) knob = 4;
+                if (a.page == tailPage && row.id == ParamId::volume) knob = 5;
                 drawField (r, b, row, p, knob);
                 mark (b);
                 diagram = true;

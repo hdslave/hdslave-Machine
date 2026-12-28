@@ -27,6 +27,10 @@ The 0.2.15 engine adds **Release Mix** and **Focus** to the LFO panel. Release M
 the balance toward X or Y as the note fades after release. Strike again to hear a change.
 With Width up, raise Focus to keep the bass centered and narrow the stereo image as the
 last notes fade. Both controls start at zero.
+
+The 0.2.16 engine adds **Air** to AMP. Turn it up before playing a long V2 note.
+The bass rolls off in the tail and the last portion fades faster. Turn up Width
+and Focus to hear the sides open at the end. Leave Air at zero for older patches.
 Double-clicking a Data control now resets it
 for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
 switch load on V1. The desktop version number stays at 0.1.6 for this development build.
