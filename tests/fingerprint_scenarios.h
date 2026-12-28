@@ -266,6 +266,17 @@ std::vector<Scenario> scenarios()
         s.seconds = 2.2;
         list.push_back (s);
     }
+    // Strike and release between block boundaries. Include the whole swell and the tail.
+    for (const char* key : { "moving-bass", "moving-bass-lite" })
+    {
+        Scenario s;
+        s.name = std::string ("preset-") + key;
+        s.preset = key;
+        s.seconds = 2.5;
+        s.block = 37;
+        s.events = chordEvents (11, { 48 }, 60960);
+        list.push_back (s);
+    }
     return list;
 }
 } // namespace

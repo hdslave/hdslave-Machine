@@ -81,7 +81,7 @@ See the [0.2.17 pitch drop measurements](docs/sp16-performance.md#fm-tone-v2-pit
 
 The shared engine accepts host sample rates from 8 through 768 kHz. Activation rejects rates outside that range before allocating the PLUCK strings. The SP-16 runs at 44.1 kHz.
 
-The ARM audio reference in `tests/fingerprint-sp16.txt` holds the same 186 scenarios as the MPC's, from the ARM build with its flush-to-zero guard and no screen. It began as 101 scenarios with the engine at `1e5cfb1` (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`); what each version moved since, and why, is in its commit. The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
+The ARM audio reference in `tests/fingerprint-sp16.txt` holds the same 188 scenarios as the MPC's, from the ARM build with its flush-to-zero guard and no screen. It began as 101 scenarios with the engine at `1e5cfb1` (reference binary SHA-256 `e7944b57bed0ac497d604f88f1d80ec87984932dbeb5421b62c9b77c68d8b2e8`); what each version moved since, and why, is in its commit. The A55 reference stays separate. The SP-16 panel tests cover all engines, touch and encoder input, live menu updates, partial redraws, rejected events, preset changes during gestures and smaller canvases.
 
 ## Donate
 
@@ -703,7 +703,7 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 It also writes demo renders to `build/demo/`.
 
-**`tests/fingerprint.cpp`** hashes every output sample of 186 fixed scenarios against `tests/fingerprint.txt`. Work
+**`tests/fingerprint.cpp`** hashes every output sample of 188 fixed scenarios against `tests/fingerprint.txt`. Work
 meant to keep the sound must leave them as they are; `make fingerprint-update` records a meant change.
 
 **MPC build cost** in instructions per 128 frames at 48 kHz. These are four-second Callgrind runs using the `tools/bench.sh` workloads. For the ten switchable tones, `build/bench NAME 4 0` runs V1 and `1` runs V2. The core share is an estimate for a 1.8 GHz Cortex-A55 at one instruction per cycle. Hardware timing remains unverified.

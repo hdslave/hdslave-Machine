@@ -184,3 +184,5 @@ v2-moving-14 d4cdb0aed53eedf9
 v2-moving-15 d89c1ebf9b1ed689
 v2-moving-16 8e167b21339fe565
 v2-moving-17 6a3b7e42558650e9
+preset-moving-bass 9491a36f457c2491
+preset-moving-bass-lite 58b30a230f1b74e9
