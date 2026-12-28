@@ -1138,6 +1138,23 @@ void fmEngines()
             b.render (.1, events, l2, r2, 64);
             CHECK (finite (l) && finite (r) && peak (l) > .01 && l == l2 && r == r2);
         }
+    // Alternate matching and unequal velocities as the filter leaves and
+    // re-enters bypass. Splitting a gain ramp must preserve both channels.
+    {
+        Instance a, b;
+        const std::vector<At> events {
+            { 0, At::on, 48, .8 }, { 0, At::on, 52, .8 }, { 0, At::on, 55, .3 }, { 0, At::on, 60, .8 },
+            { 64, At::param, 0, .21, "Volume" }, { 96, At::param, 0, .94, "Volume" },
+            { 128, At::param, 0, .43, "Filter Freq" }, { 352, At::param, 0, .54, "Volume" },
+            { 384, At::param, 0, .18, "Volume" }, { 391, At::off, 52 },
+            { 517, At::param, 0, 1., "Filter Freq" }, { 704, At::param, 0, .85, "Volume" },
+            { 839, At::off, 48 }, { 864, At::param, 0, .45, "Volume" }, { 960, At::on, 52, .3 },
+            { 1024, At::param, 0, .64, "Filter Freq" }, { 1120, At::param, 0, .77, "Volume" }
+        };
+        a.render (.05, events, l, r, 1);
+        b.render (.05, events, l2, r2, 64);
+        CHECK (finite (l) && finite (r) && peak (l) > .01 && l == l2 && r == r2);
+    }
     // Offset is additive in ratio units. Two settings for the same ratio
     // must null. Verify the new controls also survive old and new states.
     {

@@ -589,7 +589,6 @@ public:
                 subLeft = sub;
             }
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-            fmStep.from = 255;
             fmVelocity = -1.f;
 #endif
             const uint32_t n = std::min (subLeft, frames - done);
@@ -606,10 +605,7 @@ public:
                     return x.on && x.kind == fmTone && x.engine != drums::v1;
                 });
             const bool stereo = liveFm && wide;
-            const bool foreign = moving && liveFm &&
-                std::any_of (std::begin (voices), std::end (voices), [] (const Voice& x) {
-                    return x.on && (x.kind != fmTone || x.engine == drums::v1);
-                });
+            bool foreign = false;
             // Keep the bass centered, then bring the sides in as the
             // last key fades. One control update for the whole FM bus.
             const float focus = v[ParamId::fmFocus];
@@ -645,6 +641,9 @@ public:
             for (auto& voice : voices)
                 if (voice.on)
                 {
+                    // Count outgoing non-FM voices before settle can switch
+                    // them off, without scanning the bank a second time.
+                    if (voice.kind != fmTone || voice.engine == drums::v1) foreign = true;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
                     if (fmVolumeOnly && voice.kind == fmTone && voice.engine != drums::v1 && !voice.apart &&
                         !voice.owns && !voice.choking && voice.slot < 0 && !voice.glideHz && main.kind == fmTone)
@@ -819,7 +818,6 @@ private:
     float openOct = 0.0f;                                 // a cutoff this high is as good as none
     uint64_t shaft = 0; // how far ORGAN's wheels have turned, a key down or not: samples, the bend in them, 24 bits after the point
     drums::Tuning tunings[kitSlots + 1] {}; // the slots', then the machine's on its own
-    fm::Wave fmWave;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     fm::PairBlock fmPair;
     finish::FullStep fmStep;
@@ -1579,7 +1577,7 @@ private:
         settle (voice, peak, machineDone, subEnd);
     }
     // A voice of a second engine, after its machine (finish.h).
-    [[gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, float* x, float* left, float* right, uint32_t n, bool boundary,
+    [[gnu::hot, gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, float* x, float* left, float* right, uint32_t n, bool boundary,
                                          bool subEnd, uint32_t at, bool fm2)
     {
         const bool slot = voice.slot >= 0;
@@ -1605,18 +1603,41 @@ private:
         if (fm2 && !slot && !voice.apart)
         {
             if (fmVelocity != voice.velocity || release != fmSection.ampReleases)
-                fmVelocity = voice.velocity, fmSection = settings();
+            {
+                // Voices using this section share the end gain and release.
+                // A new section always needs a new amp curve.
+                fmVelocity = voice.velocity;
+                fmSection = settings();
+                fmStep.from = 255;
+            }
         }
         else other = settings();
         const auto& section = fm2 && !slot && !voice.apart ? fmSection : other;
         const uint32_t bit = 1u << (&voice - voices);
         if (fmRead && (fmFiltered & bit))
+        {
+            if (&section != &fmSection)
+            {
+                fmStep.from = 255;
+                fmVelocity = -1.f;
+            }
             return fmStep.fragment (voice, section, x, left, right, n);
+        }
         if (!rounding && fm2 && boundary && (n == sub || fmSpan == sub) && !voice.apart && !voice.owns && !slot && !voice.choking &&
-            (voice.fresh || (!voice.filterBypass && voice.gainTo == section.gain)))
+            (voice.fresh || n == sub || (!voice.filterBypass && voice.gainTo == section.gain)))
         {
             const float octaves = cutoffOct + envOct * (voice.fresh ? std::min (1.0f, voice.filterEnv + filterAttackStep) : voice.filterEnv);
-            if (filterKind != 0 || octaves < openOct || reso >= 0.01f)
+            const bool open = filterKind == 0 && octaves >= openOct && reso < 0.01f;
+            // A fully open filter has no history to update. Transitions in
+            // either direction still use the normal bypass crossfade.
+            if (open && voice.filterBypass && !voice.fresh && n == sub)
+            {
+                voice.bypassFade = false;
+                voice.tail = 0.0f;
+                finish::envelope (voice, section, sub);
+                return fmStep.fragment (voice, section, x, left, right, sub);
+            }
+            if (!open && (voice.fresh || !voice.filterBypass))
             {
                 auto& own = finishStates[&voice - voices];
                 auto& shared = fmFilters[fmWrite];
@@ -2797,6 +2818,7 @@ private:
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     bool fmVolumeOnly = false;
 #endif
+    fm::Wave fmWave;
     alignas (16) float fmBuffer[voiceCount][sub];
 #if MACHINE_SP16 && defined(__arm__) && defined(__VFP_FP__)
     uint32_t keyRounding = 0;

@@ -216,7 +216,7 @@ struct Chorus
         step = (0.5f * mix - wet) * (slew * inv);
     }
     // The delay moves by much less than a sample in most grid intervals.
-    // Walk both pairs directly when neither tap crosses a sample or wraps.
+    // Walk both pairs directly while both integer delays stay fixed.
     // The fixed-point fractions and their increments fit exactly in float.
     bool straight (float* l, float* r, uint32_t n)
     {
@@ -224,7 +224,15 @@ struct Chorus
         const uint32_t a = lag >> bits;
         if (((lag + (n - 1) * (uint32_t) slope) >> bits) != a) return false;
         const uint32_t j = (write - a - 1) & mask, k = (write - delaySum + a) & mask;
-        if (std::max (j, k) + n > mask || write + n > mask + 1) return false;
+        if (write + n > mask + 1) return false;
+        if (std::max (j, k) + n > mask)
+        {
+            // At lower rates the unused part of the ring can mirror a
+            // whole step. The short ring then wraps without per-sample
+            // address arithmetic. Both reads precede the current writes.
+            if (mask == 2047) return false;
+            std::memcpy (ring + mask + 1, ring, most * sizeof (float));
+        }
         float lo = low, gain = wet;
         const float hp = pole, ramp = step;
         float f = (float) (lag & (unit - 1)) * (1.0f / unit);

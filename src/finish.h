@@ -403,24 +403,42 @@ float voice (V& voice, State& own, Filter*& last, const Section& s, const float*
     return loudest.out;
 }
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-// A complete FM grid step with a fixed gain and pan needs neither
-// crossfades nor storage for unfinished filter groups.
+// FM voices with fixed pan can share the amp curve and a volume ramp
+// for one grid step. Each voice keeps its filter and envelope state.
 struct FullStep
 {
     alignas (16) float amp[tones::frames];
-    float before = 0.0f, after = 0.0f, gain = 0.0f, release = 0.0f;
+    float before = 0.0f, after = 0.0f, start = 0.0f;
     uint32_t held = 0, left = 0;
     uint8_t from = 255, to = 0;
 
     template <class V>
     void gains (V& voice, const Section& s, uint32_t n)
     {
-        if (voice.ampStage != from || voice.amp != before || voice.holdLeft != held || gain != s.gain || release != s.ampReleases)
+        // Only whole steps can ramp here. Fragmented gain changes use pass().
+        const float first = voice.gainTo;
+        voice.gainFrom = first;
+        voice.gainTo = s.gain;
+        if (voice.ampStage != from || voice.amp != before || voice.holdLeft != held || start != first)
         {
-            from = voice.ampStage, before = voice.amp, held = voice.holdLeft, gain = s.gain, release = s.ampReleases;
+            start = first;
+            from = voice.ampStage, before = voice.amp, held = voice.holdLeft;
+            const float gain = s.gain;
             levels (voice, s, amp, n);
             after = voice.amp, left = voice.holdLeft, to = voice.ampStage;
-            for (uint32_t i = 0; i < n; ++i) amp[i] *= gain;
+            if (start == gain)
+                for (uint32_t i = 0; i < n; ++i) amp[i] *= gain;
+            else
+            {
+                F t = { 1, 2, 3, 4 };
+                const F step = all ((gain - start) * (1.0f / tones::frames));
+                for (uint32_t i = 0; i < tones::frames; i += 4)
+                {
+                    const F g = mulAdd (all (start), step, t);
+                    store (amp + i, mul (load (amp + i), g));
+                    t = add (t, all (4.f));
+                }
+            }
         }
         else voice.amp = after, voice.ampStage = to, voice.holdLeft = left;
     }
@@ -431,7 +449,7 @@ struct FullStep
         gains (voice, s, n);
         F largest = all (0.0f);
         uint32_t i = 0;
-        for (; i + 4 <= n; i += 4)
+        for (; i < (n & ~3u); i += 4)
         {
             const F y = mul (load (x + i), load (amp + i));
             largest = tones::highest (largest, size (y));
@@ -450,7 +468,7 @@ struct FullStep
     }
 
     template <bool cache, class V>
-    float mix (V& voice, const Section& s, const Filter& f, float* x, float* l, float* r)
+    [[gnu::hot]] float mix (V& voice, const Section& s, const Filter& f, float* x, float* l, float* r)
     {
         using namespace tones;
         if constexpr (!cache) gains (voice, s, tones::frames);
