@@ -1088,6 +1088,26 @@ void fmEngines()
             else CHECK (l == reference);
         }
     }
+    // Chorus uses the silent part of the delay to replace old history.
+    // Fill past the wrap, reset, and compare to an empty ring while both
+    // taps cross integer delays and host blocks split the startup interval.
+    for (int rate : {8000, 44100, 48000, 192000, 768000})
+    {
+        Instance used (rate), fresh (rate);
+        for (Instance* m : {&used, &fresh})
+        {
+            m->setup (patch);
+            m->setup ({{"FM Chorus", 1.}, {"FM Chorus Depth", 2.}, {"FM Chorus Rate", 3.}});
+        }
+        used.render (4096.5 / rate, {{0, At::on, 71}}, l, r, 64);
+        used.plugin->reset (used.plugin);
+        fresh.plugin->reset (fresh.plugin);
+        const std::vector<At> strike {{7, At::on, 43}, {277, At::param, 0, 0., "FM Chorus Depth"},
+                                      {885, At::param, 0, 2., "FM Chorus Depth"}, {2019, At::on, 58}};
+        used.render (4631.5 / rate, strike, l, r, 37);
+        fresh.render (4631.5 / rate, strike, l2, r2, 64);
+        CHECK (finite (l) && peak (l) > 0 && l == r && l == l2 && r == r2);
+    }
     // A reflected return must be audible in mono. Depth and rate
     // independently change that return, but do nothing on a dry patch.
     {

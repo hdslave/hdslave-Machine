@@ -134,6 +134,17 @@ delays moves in opposite directions so the partials swell and recede even in
 mono. Try 80% at 1 Hz with 1.15 ms of depth. Width still controls the sides.
 Both A Offset and Chorus default to zero. On SP-16, tap **LFO** to reach bank 3.
 
+Patches saved with Chorus on in the previous development build will sound
+slightly different. The two delays now move around 6.53 ms instead of 6.43 ms.
+The midpoint can fall between samples. This reduced the depth of the dips
+around 864 Hz on a sustained bass. The timing is an estimate from recordings.
+
+The chorus reuses adjacent samples between delay reads and still runs once
+for all voices. With two bass patches at 44.1 kHz, the median extra cost of
+turning it on fell from 3,772 to 1,894 ARM instructions per 64 frames with one
+voice and from 3,860 to 1,982 with eight. These are Cortex-A9 QEMU counts
+with the controls held fixed across builds. Actual unit timing is untested.
+
 **Changes in 0.2.17.** For a sharp FM TONE V2 kick, set **Pitch Drop** in LFO
 to about +6.8 octaves and **Drop Time** to 83 ms. On SP-16 tap LFO twice.
 Each new note falls quickly at first and then settles on the played pitch.

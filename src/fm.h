@@ -163,7 +163,7 @@ struct Chorus
 {
     static constexpr uint32_t mask = 2047;
     float ring[mask + 1] {};
-    uint32_t write = 0, valid = 0, center = 0, limit = 0;
+    uint32_t write = 0, valid = 0, delaySum = 0, prime = 0;
     float scale = 0, tick = 0, slew = 0;
     float low = 0, pole = 0;
     // 12.20 samples. Even a 192 kHz tap fits and the moving address
@@ -182,10 +182,14 @@ struct Chorus
     }
     void prepare (float rate)
     {
-        // At 192 kHz, 6.43 + 2 ms plus the second read fits 2048.
+        // Round the sum so the midpoint can fall between two samples.
+        // A 6.53 ms midpoint keeps the upper partials from cancelling
+        // too deeply. Even at 192 kHz both reads fit the ring.
         scale = 0.001f * std::min (rate, 192000.0f);
-        center = std::max (2u, (uint32_t) (6.43f * scale + 0.5f));
-        limit = center + (uint32_t) (2.0f * scale) + 2;
+        delaySum = (uint32_t) (2.0f * 6.53f * scale + 0.5f);
+        // Half the longest read, rounded up including interpolation,
+        // is shorter than the first possible return (4.53 ms at 8 kHz or above).
+        prime = ((delaySum + 1) / 2 + (uint32_t) (2.0f * scale) + 3) / 2;
         pole = 1.0f - std::exp (-2.0f * dsp::pi * 80.0f / rate);
         tick = 1.0f / rate;
         slew = 1.0f - std::exp (-180.0f * most / rate);
@@ -209,39 +213,115 @@ struct Chorus
         slope = (int32_t) ((scale * (depth * triangle (phase)) * unit - (float) offset) * inv);
         step = (0.5f * mix - wet) * (slew * inv);
     }
-    template<bool warm>
-    void process (float* l, float* r, uint32_t n)
+    // The delay moves by much less than a sample in most grid intervals.
+    // Walk both pairs directly when neither tap crosses a sample or wraps.
+    // The fixed-point fractions and their increments fit exactly in float.
+    bool straight (float* l, float* r, uint32_t n)
     {
+        const uint32_t lag = (delaySum << (bits - 1)) + (uint32_t) offset;
+        const uint32_t a = lag >> bits;
+        if (((lag + (n - 1) * (uint32_t) slope) >> bits) != a) return false;
+        const uint32_t j = (write - a - 1) & mask, k = (write - delaySum + a) & mask;
+        if (std::max (j, k) + n > mask || write + n > mask + 1) return false;
+        float lo = low, gain = wet;
+        const float hp = pole, ramp = step;
+        float f = (float) (lag & (unit - 1)) * (1.0f / unit);
+        const float df = (float) slope * (1.0f / unit);
+        float prev = ring[j], other = ring[k];
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const float one = ring[j + i + 1], two = ring[k + i + 1];
+            const float pair = one + other, next = prev + two;
+            prev = one;
+            other = two;
+            const float x = l[i];
+            lo += hp * (x - lo);
+            const float send = x - lo;
+            ring[write + i] = send;
+            const float y = x + gain * (0.5f * (pair + f * (next - pair)) - send);
+            l[i] = y;
+            r[i] = y;
+            gain += ramp;
+            f += df;
+        }
+        write = (write + n) & mask;
+        low = lo;
+        wet = gain;
+        offset += (int32_t) n * slope;
+        return true;
+    }
+    // While the taps are silent, fill the ring forward and erase one
+    // pre-strike sample backward per frame. When the two spans cover
+    // the longest read, all subsequent taps address valid history.
+    void start (float* l, float* r, uint32_t n)
+    {
+        float lo = low, gain = wet;
+        const float hp = pole, ramp = step;
+        std::fill_n (ring + mask + 1 - write - n, n, 0.0f);
         for (uint32_t i = 0; i < n; ++i)
         {
             const float x = l[i];
-            const uint32_t lag = (center << bits) + (uint32_t) offset;
-            const uint32_t a = lag >> bits, b = 2 * center - a;
-            const float f = (float) (lag & (unit - 1)) * (1.0f / unit);
-            // Do not read across a reset, even on a one-frame callback.
-            const uint32_t j = write - a, k = write - b;
-            const float pair = (!warm || a < valid ? ring[j & mask] : 0.0f)
-                             + (!warm || b < valid ? ring[k & mask] : 0.0f);
-            const float next = (!warm || a + 1 < valid ? ring[(j - 1) & mask] : 0.0f)
-                             + (!warm || b - 1 < valid ? ring[(k + 1) & mask] : 0.0f);
+            lo += hp * (x - lo);
+            const float send = x - lo;
+            ring[write + i] = send;
+            l[i] = x - gain * send;
+            r[i] = l[i];
+            gain += ramp;
+        }
+        low = lo;
+        wet = gain;
+        offset += (int32_t) n * slope;
+        write += n;
+        valid += n;
+    }
+    void crossing (float* l, float* r, uint32_t n)
+    {
+        // The first read advances by one minus the slope, the reflected
+        // read by one plus it. Complement the fractional part of the first
+        // cursor to round up even when the delay is an integer.
+        float lo = low, gain = wet;
+        const float hp = pole, ramp = step;
+        const uint32_t lag = (delaySum << (bits - 1)) + (uint32_t) offset;
+        const uint32_t down = unit - (uint32_t) slope, up = unit + (uint32_t) slope;
+        uint32_t left = (write << bits) + (unit - 1) - lag;
+        uint32_t right = ((write - delaySum) << bits) + lag;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const float x = l[i];
+            const uint32_t j = left >> bits, k = right >> bits;
+            const float f = (float) (right & (unit - 1)) * (1.0f / unit);
+            left += down;
+            right += up;
+            const float pair = ring[j & mask] + ring[k & mask];
+            const float next = ring[(j - 1) & mask] + ring[(k + 1) & mask];
             // Send the upper band to the taps so the sub stays centered.
-            low += pole * (x - low);
-            const float send = x - low;
+            lo += hp * (x - lo);
+            const float send = x - lo;
             ring[write] = send;
             write = (write + 1) & mask;
-            if (warm) ++valid;
-            const float y = x + wet * (0.5f * (pair + f * (next - pair)) - send);
+            const float y = x + gain * (0.5f * (pair + f * (next - pair)) - send);
             l[i] = y;
-            if (r) r[i] = y;
-            wet += step;
-            offset += slope;
+            r[i] = y;
+            gain += ramp;
         }
+        low = lo;
+        wet = gain;
+        offset += (int32_t) n * slope;
     }
     [[gnu::noinline]] void apply (float* l, float* r, uint32_t n, uint32_t at, float mix, float speed, float amount)
     {
+        if (!r) r = l; // a mono return is identical on both channels
         if (!at || !valid) control (mix, speed, amount, most - at);
-        if (valid < limit) process<true> (l, r, n);
-        else process<false> (l, r, n);
+        if (valid < prime)
+        {
+            const uint32_t count = std::min (n, prime - valid);
+            start (l, r, count);
+            l += count;
+            r += count;
+            at += count;
+            n -= count;
+        }
+        if (n && !straight (l, r, n)) crossing (l, r, n);
         if (at + n == most && mix == 0.0f && wet < 1e-6f) reset();
     }
 };
