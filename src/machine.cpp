@@ -1155,7 +1155,32 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
         }
         uint32_t until = frames;
         if (next < count) until = std::min<uint32_t> (frames, std::max<uint32_t> (in->get (in, next)->time, done + 1));
-        p.engine.render (left + done, right ? right + done : nullptr, until - done);
+        // Look only as far as the next control tick. Apply every event at its
+        // original time, including multiple changes on the same frame.
+        uint32_t fmFrames = 0;
+        if (until < frames && until - done < sub)
+        {
+            const uint32_t limit = done + std::min (p.engine.fmWindow(), frames - done);
+            if (until < limit)
+            {
+                uint32_t end = limit, last = until;
+                for (uint32_t k = next; k < count; ++k)
+                {
+                    const auto* e = in->get (in, k);
+                    if (e->time >= limit) break;
+                    if (e->time < last) { end = done; break; }
+                    last = e->time;
+                    if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE
+                        || reinterpret_cast<const clap_event_param_value*> (e)->param_id != ParamId::volume)
+                    {
+                        end = e->time;
+                        break;
+                    }
+                }
+                fmFrames = end - done;
+            }
+        }
+        p.engine.render (left + done, right ? right + done : nullptr, until - done, fmFrames);
         done = until;
     }
     for (; next < count; ++next) take (in->get (in, next)); // stamped past the block

@@ -910,7 +910,19 @@ inline void halve (Past& s, const float* in, float* out, uint32_t n)
 inline bool tuned (const State& s, const float (&key)[12], float a, float b)
 {
     const bool fits = s.unrestricted ? a <= s.bound[0] && b <= s.bound[1] : a == s.bound[0] && b == s.bound[1];
-    return fits && std::memcmp (s.tuning, key, sizeof (key)) == 0;
+    if (! fits) return false;
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Compare the twelve tuning words exactly, including the sign of zero.
+    // Keep this per-voice check inside the render loop on ARMv7.
+    auto changed = [&] (int i) {
+        return veorq_u32 (vreinterpretq_u32_f32 (vld1q_f32 (s.tuning + i)), vreinterpretq_u32_f32 (vld1q_f32 (key + i)));
+    };
+    const uint32x4_t diff = vorrq_u32 (changed (0), vorrq_u32 (changed (4), changed (8)));
+    const uint32x2_t pair = vorr_u32 (vget_low_u32 (diff), vget_high_u32 (diff));
+    return vget_lane_u64 (vreinterpret_u64_u32 (pair), 0) == 0;
+#else
+    return std::memcmp (s.tuning, key, sizeof (key)) == 0;
+#endif
 }
 
 // How much of C's partials is left as it climbs: past an eighth of the rate the high ones would fold back, and of the rest

@@ -1083,6 +1083,31 @@ void fmEngines()
         b.render (.15, {{11, At::on, 48}, {1573, At::on, 55}}, l2, r2, 64);
         CHECK (finite (l) && finite (l2) && std::equal (l.begin(), l.begin() + 1573, l2.begin()) && l != l2);
     }
+    // A one-frame host cannot render ahead. Compare it with volume changes
+    // inside a control step, including notes and edits on the same frame.
+    for (uint32_t block : { 37u, 64u })
+    {
+        Instance a, b;
+        for (auto* m : { &a, &b })
+        {
+            CHECK (m->loadPreset ("moving-bass"));
+            m->setup ({{"FM A Mode", 1}, {"FM B Mode", 1}, {"FM Width", .45}});
+        }
+        std::vector<At> events;
+        for (uint64_t i = 0; i < 512; ++i)
+        {
+            events.push_back ({ i, At::param, 0, .25 + .01 * (i % 53), "Volume" });
+            if (i == 9 || i == 287) events.push_back ({ i, At::on, 48 });
+            if (i == 47) events.push_back ({ i, At::on, 55 });
+            if (i == 61) events.push_back ({ i, At::param, 0, .83, "Amp Drive" });
+            if (i == 94) events.push_back ({ i, At::param, 0, .38, "Data H" });
+            if (i == 143 || i == 327) events.push_back ({ i, At::off, 48 });
+            if (i == 251) events.push_back ({ i, At::off, 55 });
+        }
+        a.render (.01, events, l, r, 1);
+        b.render (.01, events, l2, r2, block);
+        CHECK (finite (l) && finite (r) && peak (l) > .01 && l == l2 && r == r2);
+    }
     // Offset is additive in ratio units. Two settings for the same ratio
     // must null. Verify the new controls also survive old and new states.
     {

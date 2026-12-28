@@ -156,7 +156,30 @@ fell by 3.2% and 5.0% respectively. These Cortex-A9 QEMU comparisons use the
 same patches as `a67af57`. All 188 audio fingerprints on each ARM target
 match. Across 13 other FM workloads, total instructions fell 1.14% and
 modeled L1 data misses fell 18.46%. Modeled L1 instruction misses rose
-19.94%. Timing on the physical SP-16 remains unverified.
+19.94%.
+
+The following pass traced most of that increase to FM Keys. Five hot
+instruction lines competed for four slots in one cache set. ARMv7 now
+compares the same 48 tuning bytes with NEON, avoiding a trip through the C
+library for each voice. Against `4f010a3`, modeled instruction misses across
+those 13 FM workloads fell from 99,552 to 78,434 (21.21% fewer). Total ARM
+instructions fell 1.96% and modeled data misses fell 8.62%. The totals depend
+on load addresses. Replaying the FM Keys instruction trace at both page
+positions gave 359 misses at either position, down from 365 and 5,430.
+
+On NEON builds, a series of Volume events can share up to 32 frames of
+FM TONE V2 oscillator output. The amp, filter, meters and effects still
+follow every event. With eight held notes and a Volume change every frame,
+the peak fell from 1,046,452 to 468,137 instructions in a 64-frame block.
+The busiest four blocks averaged 185,984 instructions each, down from
+331,408. Both ARM targets matched all 188 fingerprints and 1,152 additional
+automation renders each.
+
+Across five separate eight-note Moving Bass windows, instructions fell
+1.17% for the full patch and 1.31% for Lite. Modeled instruction misses
+fell about 4% for each, while data misses rose about 10% and 15%. With one
+note, the first block cost six extra instructions for either patch and the
+busiest four-block average fell. Physical SP-16 timing remains unverified.
 
 **Changes in 0.2.17.** For a sharp FM TONE V2 kick, set **Pitch Drop** in LFO
 to about +6.8 octaves and **Drop Time** to 83 ms. On SP-16 tap LFO twice.

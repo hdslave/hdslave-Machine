@@ -219,6 +219,7 @@ public:
         blockNow = 0;
         lfoPhase = 0;
         subLeft = 0;
+        fmSpan = fmRead = 0;
         shaft = 0;
         fmWidthBus.reset();
         fmChorusBus.reset();
@@ -502,8 +503,23 @@ public:
     // Same-frame hits belong to this process call alone, including zero-frame calls.
     void beginBlock() { ++blockNow; }
 
-    void render (float* left, float* right, uint32_t frames)
+    // A run of volume events can split one control step into single frames.
+    // Only the oscillators may work across those cuts. Keep the amp, filter,
+    // voice meters and effects on the original event boundaries.
+    uint32_t fmWindow() const
     {
+#if defined(__ARM_NEON)
+        if (fmSpan || machineKind() != fmTone) return 0;
+        return subLeft ? subLeft : sub;
+#else
+        // Scalar contraction can round differently when a fragment grows.
+        return 0;
+#endif
+    }
+
+    void render (float* left, float* right, uint32_t frames, uint32_t fmFrames = 0)
+    {
+        if (fmFrames > frames) fmSpan = fmFrames;
         std::fill (left, left + frames, 0.0f);
         if (right != nullptr) std::fill (right, right + frames, 0.0f);
         // Sub-blocks run on a grid of their own, counted across calls, so the sound is the same however the host cuts
@@ -590,6 +606,11 @@ public:
             }
             else if (fmWidthBus.valid) fmWidthBus.reset();
             if (right == nullptr) std::fill (scratch, scratch + n, 0.0f);
+            if (fmSpan)
+            {
+                fmRead += n;
+                if (fmRead == fmSpan) fmRead = fmSpan = 0;
+            }
             subLeft -= n;
             done += n;
             shaft += (uint64_t) n * (uint32_t) (pitchRatio * 16777216.0f);
@@ -1169,7 +1190,8 @@ private:
     {
         const Patch& patch = voice.owns ? voice.own : voice.slot >= 0 ? slots[voice.slot] : main;
         const bool slow = boundary || voice.fresh; // where the slower changes happen: the grid, or the voice's start
-        float buf[sub];
+        float local[sub];
+        float* buf = local;
         bool machineDone = false;
         const bool second = voice.engine != drums::v1, fm2 = second && voice.kind == fmTone; // (its DRIVE is in its sound already)
         if (patch.kind != voice.kind) // its sound is another machine's now (never expected): silent, and gone
@@ -1182,7 +1204,11 @@ private:
             voice.noteHz += (voice.glideHz - voice.noteHz) * slideCoef;
             if (std::fabs (voice.glideHz - voice.noteHz) <= voice.glideHz * 1e-4f) voice.noteHz = voice.glideHz, voice.glideHz = 0.0f;
         }
-        if (fm2) renderFm2 (voice, patch, buf, n, slow, at);
+        if (fm2)
+        {
+            if (fmSpan) buf = fmBuffer[&voice - voices] + fmRead;
+            if (! fmRead) renderFm2 (voice, patch, buf, fmSpan ? fmSpan : n, slow, at);
+        }
         else if (second) machineDone = voice.kind <= efm ? renderDrum (voice, patch, buf, n) : renderTone (voice, patch, buf, n);
         else switch (voice.kind)
         {
@@ -2529,5 +2555,9 @@ private:
         }
         return ae < silent;
     }
+    // A span never crosses a control step, a non-volume event or a host block.
+    uint32_t fmSpan = 0, fmRead = 0;
+    alignas (16) float fmBuffer[voiceCount][sub];
+
 };
 } // namespace machine
