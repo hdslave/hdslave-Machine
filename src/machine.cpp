@@ -1115,6 +1115,37 @@ struct FlushDenormals
 #endif
 };
 
+#if MACHINE_SP16
+// Batch only adjacent FM releases at the same sample. Stop at wildcard
+// keys and all other events so retriggers and pedal changes stay ordered.
+static uint32_t fmOffRun (Engine& engine, const clap_input_events* in, uint32_t next, uint32_t count,
+                          const clap_event_header* first)
+{
+    if (engine.machineKind() != fmTone) return next;
+    Engine::NoteOff notes[voiceCount];
+    uint32_t used = 0;
+    const auto* e = first;
+    for (;;)
+    {
+        const auto& note = *reinterpret_cast<const clap_event_note*> (e);
+        if (note.port_index != 0 || (unsigned) note.key >= 128) break;
+        notes[used++] = { note.note_id, note.channel, note.key };
+        if (++next == count || used == voiceCount) break;
+        e = in->get (in, next);
+        if (e->time != first->time || e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_NOTE_OFF) break;
+    }
+    if (used) engine.fmNoteOffs (notes, used);
+    return next;
+}
+#endif
+
+static bool isNoteOff (const clap_event_header* e)
+{
+    if (e->type != CLAP_EVENT_MIDI) return e->type == CLAP_EVENT_NOTE_OFF;
+    const auto* data = reinterpret_cast<const clap_event_midi*> (e)->data;
+    return (data[0] & 0xf0) == 0x80 || ((data[0] & 0xf0) == 0x90 && data[2] == 0);
+}
+
 clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process* process)
 {
     auto& p = of (plugin);
@@ -1150,6 +1181,18 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
         {
             const auto* e = in->get (in, next);
             if (e->time > done) break;
+#if MACHINE_SP16
+            if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_NOTE_OFF && next + 1 < count)
+            {
+                const uint32_t end = fmOffRun (p.engine, in, next, count, e);
+                if (end != next)
+                {
+                    heard = true;
+                    next = end;
+                    continue;
+                }
+            }
+#endif
             take (e);
             ++next;
         }
@@ -1158,9 +1201,24 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
         // Look only as far as the next control tick. Apply every event at its
         // original time, including multiple changes on the same frame.
         uint32_t fmFrames = 0;
-        if (until < frames && until - done < sub)
+        if (until < frames)
         {
-            const uint32_t limit = done + std::min (p.engine.fmWindow(), frames - done);
+            const uint32_t step = p.engine.fmWindow();
+            const uint32_t limit = done + std::min (step, frames - done);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+            // If a release falls inside a later complete control step, end
+            // this render at its start. The next iteration can then cache
+            // that step with the usual gate, rounding and event checks.
+            if (step && until > limit)
+            {
+                const uint32_t offset = (until - limit) % sub;
+                if (offset && frames - until >= sub - offset)
+                {
+                    const auto* e = in->get (in, next);
+                    if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && isNoteOff (e)) until -= offset;
+                }
+            }
+#endif
             if (until < limit)
             {
                 uint32_t end = limit, last = until;
@@ -1176,13 +1234,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
                         if (e->type == CLAP_EVENT_PARAM_VALUE
                             && reinterpret_cast<const clap_event_param_value*> (e)->param_id == ParamId::volume)
                             continue;
-                        bool off = e->type == CLAP_EVENT_NOTE_OFF;
-                        if (e->type == CLAP_EVENT_MIDI)
-                        {
-                            const auto* data = reinterpret_cast<const clap_event_midi*> (e)->data;
-                            off = (data[0] & 0xf0) == 0x80 || ((data[0] & 0xf0) == 0x90 && data[2] == 0);
-                        }
-                        if (off && (triggersOnly || p.engine.fmTriggersOnly()))
+                        if (isNoteOff (e) && (triggersOnly || p.engine.fmTriggersOnly()))
                         {
                             triggersOnly = true;
                             continue;

@@ -112,6 +112,60 @@ uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine, 
     assert (a.peak > .01);
     return a.hash;
 }
+
+// A chord released between control ticks must sound identical through
+// CLAP and the individual MIDI note-offs. Keep the same named note-ons.
+uint64_t releaseChord (Client& c, unsigned frame, bool gated, bool midi)
+{
+    c.preset ("moving-bass");
+    const auto* p = c.p;
+    assert (p->activate (p, 44100, 1, 64) && p->start_processing (p));
+    Events e;
+    Audio a (e);
+    for (unsigned block = 0; block < 96; ++block)
+    {
+        e.clear ();
+        if (block == 0)
+        {
+            e.param (id::fmBMode, gated);
+            for (int i = 0; i < 8; ++i) e.note (48 + 2 * i, 0, 10 + i);
+        }
+        auto off = [&] (int key, int channel = 0) {
+            if (midi) e.midi (frame, 0x80 | channel, key);
+            else e.note (key, frame, -1, CLAP_EVENT_NOTE_OFF, channel);
+        };
+        if (block == 24)
+            for (int i = 0; i < 8; ++i)
+            {
+                if (midi) off (48 + 2 * i);
+                else e.note (48 + 2 * i, frame, 10 + i, CLAP_EVENT_NOTE_OFF);
+            }
+        if (block == 48)
+        {
+            e.midi (0, 0xb0, 64, 127);
+            for (int key : {31, 32, 63, 64, 95, 96, 127}) e.note (key, 0, key);
+            e.note (63, 0, 200, CLAP_EVENT_NOTE_ON, 1);
+        }
+        if (block == 56)
+        {
+            for (int key : {31, 32, 63, 63, 64}) off (key);
+            off (95, 1); // leave channel zero sounding
+            if (!midi) e.note (96, frame, 201, CLAP_EVENT_NOTE_OFF); // wrong ID must have no effect
+            off (127);
+            e.midi (frame, 0xb0, 64, 0);
+            e.note (64, frame, 202);
+            off (64);
+            off (63, 1);
+        }
+        if (block == 80) e.note (-1, frame, -1, CLAP_EVENT_NOTE_OFF, -1);
+        assert (p->process (p, &a.block) != CLAP_PROCESS_ERROR);
+        a.check ();
+    }
+    p->stop_processing (p);
+    p->deactivate (p);
+    assert (a.peak > .01);
+    return a.hash;
+}
 } // namespace
 
 int main (int argc, char** argv)
@@ -139,6 +193,9 @@ int main (int argc, char** argv)
                 ++wrong;
             }
     }
+    for (unsigned frame : {1u, 7u, 31u, 32u, 53u, 63u})
+        for (bool gated : {false, true})
+            assert (releaseChord (c, frame, gated, false) == releaseChord (c, frame, gated, true));
     if (wrong != 0) return 1;
-    std::puts ("PASS: ARM phase conversion, voice reuse, automation, rounding and rate changes");
+    std::puts ("PASS: ARM phase conversion, voice reuse, automation, rounding, rate changes and FM releases");
 }

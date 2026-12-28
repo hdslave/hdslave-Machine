@@ -89,6 +89,9 @@ struct VoiceState
     float velocity = 1.0f;
     float noteHz = 261.63f;
     float glideHz = 0.0f;  // a slide's target pitch (0: none): noteHz moves to it over about 60 ms
+#if MACHINE_SP16
+    int32_t noteId = -1; // Keep host addressing in the voice lines used at key-up.
+#endif
     uint64_t order = 0;    // when it started (stealing takes the oldest)
     uint64_t block = 0;    // the host block it was struck in (Engine::blockNow): same-frame hits share it
     bool released = false; // its key was let go
@@ -115,6 +118,9 @@ struct VoiceState
     // The shared section's state.
     enum : uint8_t { attack, hold, decay, sustain, release, ended };
     uint8_t ampStage = attack;
+#if MACHINE_SP16
+    int16_t channel = -1;
+#endif
     float amp = 0.0f;
     uint32_t holdLeft = 0;
     uint8_t filterStage = attack;
@@ -379,7 +385,7 @@ public:
             const float target = 440.0f * std::exp2 (((float) key - 69.0f) / 12.0f);
             auto move = [&] (Voice& voice) {
                 voice.key = key;
-                noteIds[&voice - voices] = noteId;
+                setAddress (voice, noteId);
                 voice.sustained = false;
                 if (legatoPedal) voice.noteHz = target, voice.glideHz = 0.0f;
                 else voice.glideHz = target;
@@ -449,6 +455,26 @@ public:
         if (active >= polyphony) chokeVoice (*oldest);
         start (pick(), kind, -1, key, vel, noteId);
     }
+
+#if MACHINE_SP16
+    struct NoteOff { int32_t id; int16_t channel, key; };
+
+    // Match a simultaneous chord in one voice scan. A voice can only
+    // release once, even with duplicate offs or several IDs on one key.
+    void fmNoteOffs (const NoteOff* notes, uint32_t count)
+    {
+        for (auto& voice : voices)
+        {
+            if (!voice.on || voice.released) continue;
+            for (uint32_t i = 0; i < count; ++i)
+                if (notes[i].key == voice.key && sameNote (voice, { notes[i].id, notes[i].channel }))
+                {
+                    releaseVoice (voice, false);
+                    break;
+                }
+        }
+    }
+#endif
 
     // The key's notes let go; with a note id (>= 0) only that note, where its voice has an id of its own. While
     // the sustain pedal is down they sound on instead, until it lifts.
@@ -643,31 +669,41 @@ public:
                 {
                     // Count outgoing non-FM voices before settle can switch
                     // them off, without scanning the bank a second time.
-                    if (voice.kind != fmTone || voice.engine == drums::v1) foreign = true;
+                    const bool fm2 = voice.kind == fmTone && voice.engine != drums::v1;
+                    if (!fm2) foreign = true;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-                    if (fmVolumeOnly && voice.kind == fmTone && voice.engine != drums::v1 && !voice.apart &&
-                        !voice.owns && !voice.choking && voice.slot < 0 && !voice.glideHz && main.kind == fmTone)
+                    if (fm2 && !voice.owns && !voice.apart && main.kind == fmTone && voice.slot < 0 && !voice.glideHz)
                     {
-                        fmVolume (voice, left + done, right ? right + done : scratch, n, subEnd);
-                        continue;
+                        float* l = left + done;
+                        float* r = right ? right + done : scratch;
+                        if (fmVolumeOnly && !voice.choking)
+                        {
+                            fmVolume (voice, l, r, n, subEnd);
+                            continue;
+                        }
+                        if (!voice.fadeIn && n == sub)
+                        {
+                            float* mono = fmBuffer[&voice - voices];
+                            renderFm2 (voice, main, mono, sub, true, 0);
+                            const float level = finishVoice (voice, main, mono, l, r, sub, true, true, 0, true);
+                            settle (voice, level, false, true);
+                            continue;
+                        }
+                        if (!voice.fadeIn && fmSpan == sub)
+                        {
+                            // On a split step, reuse the trigger-mode oscillators
+                            // and finish each envelope fragment at its event time.
+                            float* mono = fmBuffer[&voice - voices] + fmRead;
+                            if (!fmRead) renderFm2 (voice, main, mono, sub, true, 0);
+                            const float level = finishVoice (voice, main, mono, l, r, n, boundary, subEnd, at, true);
+                            settle (voice, level, false, subEnd);
+                            continue;
+                        }
                     }
 #endif
                     const bool apart = voice.apart;
                     if (apart) swapSection (voice);
-#if defined(__ARM_NEON) && ! defined(__aarch64__)
-                    if (voice.kind == fmTone && voice.engine != drums::v1 && !voice.owns && !apart &&
-                        n == sub && main.kind == fmTone && !voice.glideHz && !voice.fadeIn && voice.slot < 0)
-                    {
-                        // Reuse the same result lines when a release cuts
-                        // the next step instead of switching to a cold bank.
-                        float* mono = fmBuffer[&voice - voices];
-                        renderFm2 (voice, main, mono, sub, true, 0);
-                        const float level = finishVoice (voice, main, mono, left + done, right ? right + done : scratch, sub, true, true, 0, true);
-                        settle (voice, level, false, true);
-                    }
-                    else
-#endif
-                        renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
+                    renderVoice (voice, left + done, right ? right + done : scratch, n, boundary, subEnd, at);
                     if (apart) swapSection (voice), voice.on = voice.on && ! (subEnd && voice.gainTo == 0.0f); // faded out
                 }
             if (moving)
@@ -859,8 +895,19 @@ private:
         bool ampInf, driving;
     };
     Section sections[voiceCount] {};
-    // Each voice's note id from the host (-1: none given), set as it starts.
+#if !MACHINE_SP16
+    // Host note IDs on the desktop and MPC. SP-16 keeps them in VoiceState.
     NoteAddress noteIds[voiceCount] {};
+#endif
+    void setAddress (Voice& voice, NoteAddress note)
+    {
+#if MACHINE_SP16
+        voice.noteId = note.id;
+        voice.channel = note.channel;
+#else
+        noteIds[&voice - voices] = note;
+#endif
+    }
     // Each voice let go before it had played a sample (letGo): it releases where the 32-frame step it started in ends.
     bool releaseDue[voiceCount] {};
 
@@ -882,7 +929,7 @@ private:
     bool sameChannel (const Voice& voice, NoteAddress note) const
     {
 #if MACHINE_SP16
-        return note.channel < 0 || noteIds[&voice - voices].channel == note.channel;
+        return note.channel < 0 || voice.channel == note.channel;
 #else
         (void) voice;
         (void) note;
@@ -892,12 +939,12 @@ private:
 
     bool sameNote (const Voice& voice, NoteAddress note, bool retrigger = false) const
     {
-        const auto own = noteIds[&voice - voices];
 #if MACHINE_SP16
         // A restrike also releases the previous pedal-held voice, while
         // independently held IDs keep sounding. Anonymous offs match all IDs.
-        return sameChannel (voice, note) && (own.id == note.id || (retrigger ? voice.sustained : note.id < 0));
+        return sameChannel (voice, note) && (voice.noteId == note.id || (retrigger ? voice.sustained : note.id < 0));
 #else
+        const auto own = noteIds[&voice - voices];
         return retrigger || note < 0 || own < 0 || own == note;
 #endif
     }
@@ -1009,7 +1056,9 @@ private:
     {
         const auto a = &to - voices, b = &from - voices;
         to = from;
+#if !MACHINE_SP16
         noteIds[a] = noteIds[b];
+#endif
         if (from.engine != drums::v1) finishStates[a] = finishStates[b];
         releaseDue[a] = false;
         if (from.engine != drums::v1 && from.kind == fmTone) fmStates[a] = fmStates[b];
@@ -1053,7 +1102,7 @@ private:
         voice.kind = kind;
         voice.slot = slot;
         voice.key = key;
-        noteIds[&voice - voices] = noteId;
+        setAddress (voice, noteId);
         releaseDue[&voice - voices] = false;
         voice.velocity = vel;
 
