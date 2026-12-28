@@ -905,18 +905,32 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
             if (until < limit)
             {
                 uint32_t end = limit, last = until;
+                bool triggersOnly = false;
                 for (uint32_t k = next; k < count; ++k)
                 {
                     const auto* e = in->get (in, k);
                     if (e->time >= limit) break;
                     if (e->time < last) { end = done; break; }
                     last = e->time;
-                    if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE
-                        || reinterpret_cast<const clap_event_param_value*> (e)->param_id != ParamId::volume)
+                    if (e->space_id == CLAP_CORE_EVENT_SPACE_ID)
                     {
-                        end = e->time;
-                        break;
+                        if (e->type == CLAP_EVENT_PARAM_VALUE
+                            && reinterpret_cast<const clap_event_param_value*> (e)->param_id == ParamId::volume)
+                            continue;
+                        bool off = e->type == CLAP_EVENT_NOTE_OFF;
+                        if (e->type == CLAP_EVENT_MIDI)
+                        {
+                            const auto* data = reinterpret_cast<const clap_event_midi*> (e)->data;
+                            off = (data[0] & 0xf0) == 0x80 || ((data[0] & 0xf0) == 0x90 && data[2] == 0);
+                        }
+                        if (off && (triggersOnly || p.engine.fmTriggersOnly()))
+                        {
+                            triggersOnly = true;
+                            continue;
+                        }
                     }
+                    end = e->time;
+                    break;
                 }
                 fmFrames = end - done;
             }

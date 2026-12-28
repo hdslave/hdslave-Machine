@@ -125,6 +125,16 @@ void levels (V& voice, const Section& s, float* level, uint32_t n)
         switch (stage)
         {
             case V::attack:
+                for (; i + 4 <= n; i += 4)
+                {
+                    const float b = a + s.ampRises, c = b + s.ampRises, d = c + s.ampRises, e = d + s.ampRises;
+                    if (e >= 1.0f) break;
+                    level[i] = b;
+                    level[i + 1] = c;
+                    level[i + 2] = d;
+                    level[i + 3] = e;
+                    a = e;
+                }
                 for (; i < n && stage == V::attack; level[i++] = a)
                     if ((a += s.ampRises) >= 1.0f) a = 1.0f, stage = V::hold, voice.holdLeft = s.holds;
                 break;
@@ -223,11 +233,11 @@ struct Drive
 struct State
 {
     Filter filter;
-    Drive drive;
     alignas (16) float waiting[4] {}; // what went into the four samples not finished yet
     uint32_t began = 0;               // where in this sub-block it started
     bool drove = false, turns = false; // DRIVE was on, and goes on or off in this one
     float push[2] {}, makeup[2] {};    // DRIVE's gains, into it and out: where this sub-block starts and ends
+    Drive drive;
 };
 
 struct Pass
@@ -392,4 +402,94 @@ float voice (V& voice, State& own, Filter*& last, const Section& s, const float*
     if (subEnd) envelope (voice, s, tones::frames - own.began);
     return loudest.out;
 }
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+// A complete FM grid step with a fixed gain and pan needs neither
+// crossfades nor storage for unfinished filter groups.
+struct FullStep
+{
+    alignas (16) float amp[tones::frames];
+    float before = 0.0f, after = 0.0f, gain = 0.0f, release = 0.0f;
+    uint32_t held = 0, left = 0;
+    uint8_t from = 255, to = 0;
+
+    template <class V>
+    void gains (V& voice, const Section& s, uint32_t n)
+    {
+        if (voice.ampStage != from || voice.amp != before || voice.holdLeft != held || gain != s.gain || release != s.ampReleases)
+        {
+            from = voice.ampStage, before = voice.amp, held = voice.holdLeft, gain = s.gain, release = s.ampReleases;
+            levels (voice, s, amp, n);
+            after = voice.amp, left = voice.holdLeft, to = voice.ampStage;
+            for (uint32_t i = 0; i < n; ++i) amp[i] *= gain;
+        }
+        else voice.amp = after, voice.ampStage = to, voice.holdLeft = left;
+    }
+
+    template <class V>
+    float fragment (V& voice, const Section& s, const float* x, float* l, float* r, uint32_t n)
+    {
+        gains (voice, s, n);
+        F largest = all (0.0f);
+        uint32_t i = 0;
+        for (; i + 4 <= n; i += 4)
+        {
+            const F y = mul (load (x + i), load (amp + i));
+            largest = tones::highest (largest, size (y));
+            store (l + i, add (load (l + i), y));
+            store (r + i, add (load (r + i), y));
+        }
+        float peak = biggest (largest);
+        for (; i < n; ++i)
+        {
+            const float y = x[i] * amp[i];
+            l[i] += y;
+            r[i] += y;
+            peak = std::max (peak, std::fabs (y));
+        }
+        return peak;
+    }
+
+    template <bool cache, class V>
+    float mix (V& voice, const Section& s, const Filter& f, float* x, float* l, float* r)
+    {
+        using namespace tones;
+        if constexpr (!cache) gains (voice, s, tones::frames);
+        const F one = load (f.one), two = load (f.two), taps = load (f.taps);
+        const F none = all (0.0f);
+        Pair past = { voice.filter.ic1, voice.filter.ic2 };
+        F loudest = none, tail = none;
+        for (uint32_t i = 0; i < tones::frames; i += 4)
+        {
+            const F input = load (x + i);
+            F o = ofBoth (one, two, past);
+            o = mulAddLane<0> (o, input, taps);
+            o = mulAddLane<1> (o, onward<3> (none, input), taps);
+            o = mulAddLane<2> (o, onward<2> (none, input), taps);
+            o = mulAddLane<3> (o, onward<1> (none, input), taps);
+            past = onFour (f.into, f.stay, input, past);
+            tail = highest (tail, size (o));
+            if constexpr (cache)
+            {
+                store (x + i, o);
+                continue;
+            }
+            const F y = mul (o, load (amp + i));
+            loudest = highest (loudest, size (y));
+            store (l + i, add (load (l + i), y));
+            store (r + i, add (load (r + i), y));
+        }
+        voice.tail = biggest (tail);
+        voice.filter.ic1 = vget_lane_f32 (past, 0);
+        voice.filter.ic2 = vget_lane_f32 (past, 1);
+        if (voice.filterStage == V::attack) envelope (voice, s, tones::frames);
+        else
+        {
+            float fall = s.filterFalls;
+            for (int i = 0; i < 5; ++i) fall *= fall;
+            voice.filterEnv *= fall;
+        }
+        return biggest (loudest);
+    }
+};
+#endif
 } // namespace machine::finish

@@ -1108,6 +1108,36 @@ void fmEngines()
         b.render (.01, events, l2, r2, block);
         CHECK (finite (l) && finite (r) && peak (l) > .01 && l == l2 && r == r2);
     }
+    // Compare whole control steps with a host that cannot run ahead.
+    // The mode is latched on strike, even when it changes before key-up.
+    for (const char* preset : { "moving-bass", "moving-bass-lite" })
+        for (bool gated : { false, true })
+        {
+            Instance a, b;
+            for (auto* m : { &a, &b })
+            {
+                CHECK (m->loadPreset (preset));
+                m->setup ({{"FM B Mode", gated ? 1. : 0.}});
+            }
+            std::vector<At> events;
+            for (int k = 0; k < 8; ++k) events.push_back ({ 0, At::on, 48 + 2 * k });
+            events.push_back ({ 175, At::param, 0, gated ? 0. : 1., "FM B Mode" });
+            for (uint64_t i = 256; i < 320; ++i)
+                events.push_back ({ i, At::param, 0, .45 + .01 * (i % 8), "Volume" });
+            events.push_back ({ 1671, At::off, 48 });
+            events.push_back ({ 1671, At::midi, 0, 0., "", { 0x80, 50, 64 } });
+            events.push_back ({ 1679, At::midi, 0, 0., "", { 0x90, 52, 0 } });
+            events.push_back ({ 1683, At::param, 0, .61, "Volume" });
+            events.push_back ({ 1683, At::off, 54 });
+            events.push_back ({ 1689, At::on, 48, .75 });
+            events.push_back ({ 1701, At::off, 48 });
+            events.push_back ({ 1727, At::param, 0, .9, "FM B Level" });
+            events.push_back ({ 1856, At::param, 0, .2, "FM B Level" });
+            for (int k = 4; k < 8; ++k) events.push_back ({ 1927, At::off, 48 + 2 * k });
+            a.render (.1, events, l, r, 1);
+            b.render (.1, events, l2, r2, 64);
+            CHECK (finite (l) && finite (r) && peak (l) > .01 && l == l2 && r == r2);
+        }
     // Offset is additive in ratio units. Two settings for the same ratio
     // must null. Verify the new controls also survive old and new states.
     {

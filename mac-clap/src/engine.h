@@ -290,9 +290,8 @@ public:
     void bend (float semitones) { bendSemis = semitones; }
     void modWheel (float amount) { wheel = amount < 0.0f ? 0.0f : amount > 1.0f ? 1.0f : amount; }
 
-    // A run of volume events can split one control step into single frames.
-    // Only the oscillators may work across those cuts. Keep the amp, filter,
-    // voice meters and effects on the original event boundaries.
+    // Look ahead only within a control step. Keep events, metering and
+    // effects on the original boundaries even with per-frame volume edits.
     uint32_t fmWindow() const
     {
 #if defined(__ARM_NEON)
@@ -302,6 +301,19 @@ public:
         // Scalar contraction can round differently when a fragment grows.
         return 0;
 #endif
+    }
+
+    // A gated operator must see the actual release frame even if the
+    // mode control has moved since that voice was struck.
+    bool fmTriggersOnly() const
+    {
+#if MACHINE_SP16
+        if (rounding) return false;
+#endif
+        for (uint32_t i = 0; i < voiceCount; ++i)
+            if (voices[i].on && voices[i].kind == fmTone && voices[i].engine != drums::v1 && fmStates[i].gates)
+                return false;
+        return true;
     }
 
     void render (float* left, float* right, uint32_t frames, uint32_t fmFrames = 0)
@@ -1036,8 +1048,11 @@ private:
             const float key[] { hz, p.v[1], ratioA, p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
                                 fmLevels[0], fmLevels[1], fmLevels[2] };
             const float a = voice.fmStage[0] == 0 ? 1.0f : voice.e[0], b = voice.fmStage[1] == 0 ? 1.0f : voice.e[1];
-            for (int k = 0; k < 3; ++k) state.previous[k] = state.level[k];
-            if (! fm::tuned (state, key, a, b))
+            const bool retune = ! fm::tuned (state, key, a, b);
+            if (! voice.fresh && (retune || state.changed))
+                for (int k = 0; k < 3; ++k) state.previous[k] = state.level[k];
+            state.changed = retune && ! voice.fresh;
+            if (retune)
             {
                 std::memcpy (state.tuning, key, sizeof (key));
                 state.bound[0] = a, state.bound[1] = b;

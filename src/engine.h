@@ -124,6 +124,9 @@ struct VoiceState
     // The machine's state (each uses what it needs).
     uint32_t ph[6] {};
     float e[4] {};       // envelopes
+    bool fmSharedFilter = false;
+    uint8_t fmStage[2] {};
+    uint32_t fmInc[4] {};         // FM TONE's operators' steps this sub-block
     float st[8] {};      // the newer machines' odd states (filters, counters, held values)
     float dcX = 0.0f, dcY = 0.0f; // a DC blocker's (VOX, PHASE, TERRAIN, GENDY, PULSAR)
 #if !MACHINE_SP16
@@ -133,8 +136,6 @@ struct VoiceState
     // PLUCK: where it writes in its line; PULSAR: the pulse count.
     uint32_t write = 0;
     uint32_t pulses = 0;
-    uint8_t fmStage[2] {};
-    uint32_t fmInc[4] {};         // FM TONE's operators' steps this sub-block
     float fmGx = 1.0f, fmGy = 0.0f; // and MIX's two gains
     float y1 = 0.0f, y2 = 0.0f;
     float lp = 0.0f;
@@ -186,6 +187,14 @@ public:
     void prepare (double sampleRate, uint32_t)
     {
         rate = (float) sampleRate;
+        fmRange[1] = 0.0f;
+#if MACHINE_SP16 && defined(__arm__) && defined(__VFP_FP__)
+        uint32_t mode;
+        asm volatile ("vmrs %0, fpscr" : "=r"(mode));
+        keyRounding = mode & (3u << 22);
+        for (int i = 0; i < 128; ++i)
+            keyHz[i] = 440.0f * std::exp2 (((float) i - 69.0f) / 12.0f);
+#endif
         fmWidthBus.prepare (rate);
         fmChorusBus.prepare (rate);
         invRate = 1.0f / rate;
@@ -220,6 +229,9 @@ public:
         lfoPhase = 0;
         subLeft = 0;
         fmSpan = fmRead = 0;
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+        fmVolumeOnly = false;
+#endif
         shaft = 0;
         fmWidthBus.reset();
         fmChorusBus.reset();
@@ -395,12 +407,22 @@ public:
         // between them (on, off, on: a note shorter than the block, then a pad on its key) lets the second through
         // whatever its velocity, and the first, let go before it sounded, gives way to it: the second plays as it
         // would alone, not over the first's step and release.
-        bool loses = false;
+        uint32_t live = 0;
+        bool match = false;
         for (auto& voice : voices)
-            if (voice.on && ! voice.choking && ! voice.released && voice.slot < 0 && voice.key == key && struckThisBlock (voice)
-                && sameNote (voice, noteId, true) && rawVelocity (voice) > vel)
-                loses = true;
-        if (loses) return;
+        {
+            if (!voice.on) continue;
+            if (!voice.choking) ++live;
+            if (voice.key != key) continue;
+            match = true;
+            if (!voice.choking && !voice.released && voice.slot < 0 && struckThisBlock (voice)
+                && sameNote (voice, noteId, true) && rawVelocity (voice) > vel) return;
+        }
+        if (!match && live < polyphony)
+        {
+            start (pick(), kind, -1, key, vel, noteId);
+            return;
+        }
         // A winning retrigger replaces same-frame hits and releases older
         // matches even under sustain. Prefer released notes when stealing,
         // including any just released by this strike.
@@ -490,9 +512,13 @@ public:
         if (rounding == mode) return;
         rounding = mode;
         dropTime.knob = sweepTime.knob = -1.0f;
+        fmRange[1] = 0.0f;
         tuning.detune = tuning.mix = lfoFor = mixFor = feedFor = harmFor = fmWave.at = -1.0f;
         for (auto& s : fmStates) s.tuning[1] = 0.0f; // no carrier ratio is zero
         for (auto& s : finishStates) s.filter.octaves = NAN;
+#if defined(__ARM_NEON)
+        for (auto& f : fmFilters) f.octaves = NAN;
+#endif
         pitchFor = 100.0f; // outside pitch bend + LFO range
         filterTuning.rate = 0.0f;
         std::fill_n (organLevels, 9, 0.0f);
@@ -503,9 +529,8 @@ public:
     // Same-frame hits belong to this process call alone, including zero-frame calls.
     void beginBlock() { ++blockNow; }
 
-    // A run of volume events can split one control step into single frames.
-    // Only the oscillators may work across those cuts. Keep the amp, filter,
-    // voice meters and effects on the original event boundaries.
+    // Look ahead only within a control step. Keep events, metering and
+    // effects on the original boundaries even with per-frame volume edits.
     uint32_t fmWindow() const
     {
 #if defined(__ARM_NEON)
@@ -515,6 +540,31 @@ public:
         // Scalar contraction can round differently when a fragment grows.
         return 0;
 #endif
+    }
+
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Keep scalar gain and envelope boundaries under directed rounding.
+    void cacheVolume()
+    {
+#if MACHINE_SP16
+        if (rounding) return;
+#endif
+        for (const auto& voice : voices)
+            if (voice.on && voice.glideHz) return;
+        fmVolumeOnly = true;
+    }
+#endif
+    // A gated operator must see the actual release frame even if the
+    // mode control has moved since that voice was struck.
+    bool fmTriggersOnly() const
+    {
+#if MACHINE_SP16
+        if (rounding) return false;
+#endif
+        for (uint32_t i = 0; i < voiceCount; ++i)
+            if (voices[i].on && voices[i].kind == fmTone && voices[i].engine != drums::v1 && fmStates[i].gates)
+                return false;
+        return true;
     }
 
     void render (float* left, float* right, uint32_t frames, uint32_t fmFrames = 0)
@@ -530,8 +580,18 @@ public:
             if (boundary)
             {
                 control (sub);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+                fmPair.previous = nullptr;
+                fmFiltered = 0;
+                fmWrite ^= 1;
+                fmAssigned = false;
+#endif
                 subLeft = sub;
             }
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+            fmStep.from = 255;
+            fmVelocity = -1.f;
+#endif
             const uint32_t n = std::min (subLeft, frames - done);
             const bool subEnd = n == subLeft; // this call finishes the sub-block: voices that have ended stop here
             const uint32_t at = sub - subLeft; // where in the sub-block this call starts
@@ -585,9 +645,30 @@ public:
             for (auto& voice : voices)
                 if (voice.on)
                 {
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+                    if (fmVolumeOnly && voice.kind == fmTone && voice.engine != drums::v1 && !voice.apart &&
+                        !voice.owns && !voice.choking && voice.slot < 0 && !voice.glideHz && main.kind == fmTone)
+                    {
+                        fmVolume (voice, left + done, right ? right + done : scratch, n, subEnd);
+                        continue;
+                    }
+#endif
                     const bool apart = voice.apart;
                     if (apart) swapSection (voice);
-                    renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+                    if (voice.kind == fmTone && voice.engine != drums::v1 && !voice.owns && !apart &&
+                        n == sub && main.kind == fmTone && !voice.glideHz && !voice.fadeIn && voice.slot < 0)
+                    {
+                        // Reuse the same result lines when a release cuts
+                        // the next step instead of switching to a cold bank.
+                        float* mono = fmBuffer[&voice - voices];
+                        renderFm2 (voice, main, mono, sub, true, 0);
+                        const float level = finishVoice (voice, main, mono, left + done, right ? right + done : scratch, sub, true, true, 0, true);
+                        settle (voice, level, false, true);
+                    }
+                    else
+#endif
+                        renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
                     if (apart) swapSection (voice), voice.on = voice.on && ! (subEnd && voice.gainTo == 0.0f); // faded out
                 }
             if (moving)
@@ -609,7 +690,13 @@ public:
             if (fmSpan)
             {
                 fmRead += n;
-                if (fmRead == fmSpan) fmRead = fmSpan = 0;
+                if (fmRead == fmSpan)
+                {
+                    fmRead = fmSpan = 0;
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+                    fmVolumeOnly = false;
+#endif
+                }
             }
             subLeft -= n;
             done += n;
@@ -633,7 +720,6 @@ private:
     float rate = 48000.0f, invRate = 1.0f / 48000.0f, dcCoef = 0.9987f;
     // MODAL's noise burst's fall and its level against the rate, PLUCK's TENSION glide; the default patch's strike.
     float modalNoiseCoef = 0.0f, modalNoiseRate = 1.0f, pluckTensionCoef = 0.0f, modalStrikeRef = 1.0f;
-    fm::Chorus fmChorusBus;
     fm::Width fmWidthBus;
     float v[ParamId::end] {};
     Voice voices[voiceCount];
@@ -717,10 +803,13 @@ private:
     float organClick = 0.0f;
     float lfoFor = -1.0f;
     uint32_t lfoInc = 0;
+#elif defined(__ARM_NEON) && ! defined(__aarch64__)
+    static constexpr uint32_t rounding = 0;
 #endif
     float fmAtk[2] {}, fmDec[2] {}, fmEnd[2] {}, fmLev[2] {};
     float fmLevels[3] {}; // the second engine's: A, B1 and B2
     // The second engine's too: what each voice's sub-block moves between and its filter's past, HARM's wave and MIX's two gains.
+    fm::Chorus fmChorusBus;
     fm::State fmStates[voiceCount] {};
     drums::State drumStates[voiceCount] {};
     tones::State toneStates[voiceCount] {};
@@ -731,6 +820,21 @@ private:
     uint64_t shaft = 0; // how far ORGAN's wheels have turned, a key down or not: samples, the bend in them, 24 bits after the point
     drums::Tuning tunings[kitSlots + 1] {}; // the slots', then the machine's on its own
     fm::Wave fmWave;
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    fm::PairBlock fmPair;
+    finish::FullStep fmStep;
+    uint32_t fmFiltered = 0;
+    // Keep the last tick available for a filter bypass crossfade.
+    finish::Filter fmFilters[2];
+    unsigned fmWrite = 0;
+    bool fmAssigned = false;
+    // Share settings within one slice. Velocity and the release adjusted
+    // by Air are the two per-note inputs.
+    float fmVelocity = -1.f;
+    finish::Section fmSection {};
+#endif
+    float fmRange[12] {};
+    bool fmClear = false;
     // Pitch drop and mix sweep latch their durations on note-on. A chord
     // shares the knob conversions, while each voice keeps its own clock.
     struct StrikeTime
@@ -954,7 +1058,13 @@ private:
         noteIds[&voice - voices] = noteId;
         releaseDue[&voice - voices] = false;
         voice.velocity = vel;
-        voice.noteHz = 440.0f * std::exp2 (((float) (slot >= 0 ? slotBaseKey : key) - 69.0f) / 12.0f); // a KIT slot at its own pitch
+
+#if MACHINE_SP16 && defined(__arm__) && defined(__VFP_FP__)
+        // Keep the KIT base pitch on its original path under directed rounding.
+        if (kind == fmTone && slot < 0 && !rounding && !keyRounding) voice.noteHz = keyHz[key];
+        else
+#endif
+            voice.noteHz = 440.0f * std::exp2 (((float) (slot >= 0 ? slotBaseKey : key) - 69.0f) / 12.0f);
         voice.order = ++started;
         voice.block = blockNow;
         voice.noise.seed (seed * 1664525u + 1013904223u);
@@ -1130,6 +1240,23 @@ private:
         else
             fillPatch (main, kind, -1, dataDest, dataOffset);
 
+#if MACHINE_SP16
+        // Prepare strike-only values while the patch is idle. The note
+        // still checks its own values for locks at the strike frame.
+        if (kind == fmTone && main.v[engineOf (fmTone)] != drums::v1)
+        {
+            const float harm = std::fabs (main.v[4]) * (float) (fm::waveCount - 1);
+            const bool wave = harm != 0.0f && fmWave.at != harm && dataDest != 4;
+            const bool drop = v[fmDrop] > 0.0f && dropTime.knob != v[fmDropTime];
+            const bool sweep = v[fmMixSweep] != 0.0f && sweepTime.knob != v[fmSweepTime];
+            if ((wave || drop || sweep) && std::none_of (std::begin (voices), std::end (voices), [] (const Voice& x) { return x.on; }))
+            {
+                if (wave) fmWave.get (harm);
+                if (drop) dropTime.get (v[fmDropTime]);
+                if (sweep) sweepTime.get (v[fmSweepTime]);
+            }
+        }
+#endif
         // The shared section: its coefficients when its parameters moved, the LFO's part each sub-block.
 #if MACHINE_SP16
         // The original full rebuild on a mix edit also picked up the host's
@@ -1184,6 +1311,32 @@ private:
         cutoffOct = cutoffBase + (dest == 1 ? 4.0f * l : 0.0f);
         volumeNow = volumeBase * lfoAmp;
     }
+
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // A volume edit reaches gain on the next control tick. When a whole
+    // tick is available, keep each voice's mono samples across the edits.
+    // Sum and meter each fragment in order on the original event clock.
+    void fmVolume (Voice& voice, float* left, float* right, uint32_t n, bool subEnd)
+    {
+        float* audio = fmBuffer[&voice - voices];
+        if (!fmRead)
+        {
+            alignas (16) float mono[sub], unused[sub] {};
+            std::fill_n (audio, sub, 0.0f);
+            renderFm2 (voice, main, mono, sub, true, 0);
+            finishVoice (voice, main, mono, audio, unused, sub, true, true, 0, true);
+        }
+        float peak = 0.0f;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const float y = audio[fmRead + i];
+            peak = std::max (peak, std::fabs (y));
+            left[i] += y;
+            right[i] += y;
+        }
+        settle (voice, peak, false, subEnd);
+    }
+#endif
 
     // --- A voice ----------------------------------------------------------------------------------------------
     void renderVoice (Voice& voice, float* left, float* right, uint32_t n, bool boundary, bool subEnd, uint32_t at)
@@ -1426,7 +1579,7 @@ private:
         settle (voice, peak, machineDone, subEnd);
     }
     // A voice of a second engine, after its machine (finish.h).
-    [[gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, const float* x, float* left, float* right, uint32_t n, bool boundary,
+    [[gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, float* x, float* left, float* right, uint32_t n, bool boundary,
                                          bool subEnd, uint32_t at, bool fm2)
     {
         const bool slot = voice.slot >= 0;
@@ -1442,9 +1595,64 @@ private:
                 release += tail * (square * square * square - release);
             }
         }
-        const finish::Section section { cutoffOct, envOct, reso, openOct, rate, filterAttackStep, filterDecayCoef, ampAttackStep, ampDecayCoef,
+        auto settings = [&] () {
+            return finish::Section { cutoffOct, envOct, reso, openOct, rate, filterAttackStep, filterDecayCoef, ampAttackStep, ampDecayCoef,
                                         release, driveGain, driveMakeup, voice.velocity * volumeNow * (slot ? patch.level : 1.0f),
                                         slot ? patch.panL : 1.0f, slot ? patch.panR : 1.0f, ampHoldFrames, filterKind, ampInf, driving && ! fm2 };
+        };
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+        finish::Section other;
+        if (fm2 && !slot && !voice.apart)
+        {
+            if (fmVelocity != voice.velocity || release != fmSection.ampReleases)
+                fmVelocity = voice.velocity, fmSection = settings();
+        }
+        else other = settings();
+        const auto& section = fm2 && !slot && !voice.apart ? fmSection : other;
+        const uint32_t bit = 1u << (&voice - voices);
+        if (fmRead && (fmFiltered & bit))
+            return fmStep.fragment (voice, section, x, left, right, n);
+        if (!rounding && fm2 && boundary && (n == sub || fmSpan == sub) && !voice.apart && !voice.owns && !slot && !voice.choking &&
+            (voice.fresh || (!voice.filterBypass && voice.gainTo == section.gain)))
+        {
+            const float octaves = cutoffOct + envOct * (voice.fresh ? std::min (1.0f, voice.filterEnv + filterAttackStep) : voice.filterEnv);
+            if (filterKind != 0 || octaves < openOct || reso >= 0.01f)
+            {
+                auto& own = finishStates[&voice - voices];
+                auto& shared = fmFilters[fmWrite];
+                if (!fmAssigned)
+                {
+                    if (!shared.is (octaves, reso, rate, filterKind)) shared.set (octaves, reso, rate, filterKind);
+                    fmAssigned = true;
+                    voice.fmSharedFilter = true;
+                }
+                else voice.fmSharedFilter = shared.is (octaves, reso, rate, filterKind);
+                auto& filter = voice.fmSharedFilter ? shared : own.filter;
+                if (!voice.fmSharedFilter && !filter.is (octaves, reso, rate, filterKind)) filter.set (octaves, reso, rate, filterKind);
+                if (voice.fresh)
+                {
+                    voice.filterBypass = false;
+                    voice.gainFrom = voice.gainTo = section.gain;
+                    own.drove = false;
+                    voice.fresh = false;
+                }
+                voice.bypassFade = false;
+                if (n == sub) return fmStep.mix<false> (voice, section, filter, x, left, right);
+                // Key-up cuts the amp envelope, but not the filter or a
+                // trigger-mode oscillator. Keep their output for the suffix.
+                fmStep.mix<true> (voice, section, filter, x, left, right);
+                fmFiltered |= bit;
+                return fmStep.fragment (voice, section, x, left, right, n);
+            }
+        }
+        if (voice.fmSharedFilter)
+        {
+            finishStates[&voice - voices].filter = fmFilters[fmWrite ^ 1];
+            voice.fmSharedFilter = false;
+        }
+#else
+        const auto section = settings();
+#endif
         return finish::voice (voice, finishStates[&voice - voices], lastFilter, section, x, left, right, n, boundary, subEnd, at);
     }
     void settle (Voice& voice, float peak, bool machineDone, bool subEnd)
@@ -1515,30 +1723,54 @@ private:
             float hz = voice.noteHz * pitchRatio;
             if (state.drop > 0.0f) hz = state.fallingPitch (hz, sub - at);
             const float ratioA = std::max (0.25f, p.v[2] + v[ParamId::fmAOffset]);
-            const float key[] { hz, p.v[1], ratioA, p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
+            float key[] { hz, p.v[1], ratioA, p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
                                 fmLevels[0], fmLevels[1], fmLevels[2] };
             const float a = voice.fmStage[0] == 0 ? 1.0f : voice.e[0], b = voice.fmStage[1] == 0 ? 1.0f : voice.e[1];
-            for (int k = 0; k < 3; ++k) state.previous[k] = state.level[k];
-            if (! fm::tuned (state, key, a, b))
+            const bool retune = ! fm::tuned (state, key, a, b);
+            if (! voice.fresh && (retune || state.changed))
+                for (int k = 0; k < 3; ++k) state.previous[k] = state.level[k];
+            state.changed = retune && ! voice.fresh;
+            if (retune)
             {
                 std::memcpy (state.tuning, key, sizeof (key));
                 state.bound[0] = a, state.bound[1] = b;
                 const float detune = fm::detuneRatio (p.knob[5]);
                 const float hzs[] { hz * p.v[1], hz * (ratioA + detune), hz * p.v[3], hz * (p.v[8] + fm::detuneB2 (p.knob[5])) };
                 for (int k = 0; k < 4; ++k) voice.fmInc[k] = dsp::step (hzs[k], 0.5f * invRate);
-                const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
-                if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);
-                const float busyC = p.v[4] < 0.0f ? harmBusy : 1.0f, busyA = p.v[4] > 0.0f ? harmBusy : 1.0f;
-                const float busy[] { busyC, busyA, busyA, 1.0f };
-                float depth[3], keep[3];
-                for (int k = 0; k < 3; ++k)
+                for (int k = 0; k < 3; ++k) state.level[k] = fm::response (fmLevels[k]);
+                auto check = [&] (const float* freq, float x, float y, float* keep) {
+                    const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
+                    if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);
+                    const float busyC = p.v[4] < 0.0f ? harmBusy : 1.0f, busyA = p.v[4] > 0.0f ? harmBusy : 1.0f;
+                    const float busy[] { busyC, busyA, busyA, 1.0f };
+                    float depth[3];
+                    for (int k = 0; k < 3; ++k)
+                        depth[k] = state.level[k].at (k ? y : x) * set.index * 2.0f * dsp::pi;
+                    return fm::contain (fm::algorithms[set.algorithm], freq, busy, feedTurns * 2.0f * dsp::pi,
+                                        depth, fm::fastest * rate, keep);
+                };
+                // If a full envelope fits at the top of the low register,
+                // the same tuning fits at every lower pitch of a chord or drop.
+                const float top = rate * (1.0f / 96.0f);
+                const bool low = hz <= top && a <= 1.0f && b <= 1.0f;
+                float keep[3];
+                key[0] = set.index;
+                if (low && ! fm::sameTuning (fmRange, key))
                 {
-                    state.level[k] = fm::response (fmLevels[k]);
-                    depth[k] = state.level[k].at (state.bound[k > 0]) * set.index * 2.0f * dsp::pi;
+                    std::memcpy (fmRange, key, sizeof (key));
+                    const float upper[] { top * p.v[1], top * (ratioA + detune), top * p.v[3], top * (p.v[8] + fm::detuneB2 (p.knob[5])) };
+                    fmClear = check (upper, 1.0f, 1.0f, keep);
                 }
-                state.unrestricted = fm::contain (fm::algorithms[set.algorithm], hzs, busy, feedTurns * 2.0f * dsp::pi,
-                                                  depth, fm::fastest * rate, keep);
-                for (int k = 0; k < 3; ++k) state.level[k].scale (set.index * fm::phaseUnit * keep[k]);
+                if (low && fmClear)
+                {
+                    state.unrestricted = true;
+                    for (auto& level : state.level) level.scale (set.index * fm::phaseUnit);
+                }
+                else
+                {
+                    state.unrestricted = check (hzs, a, b, keep);
+                    for (int k = 0; k < 3; ++k) state.level[k].scale (set.index * fm::phaseUnit * keep[k]);
+                }
             }
             fm::drive (state, driving, driveGain, driveMakeup, voice.fresh);
             fm::begin (state, shape, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
@@ -1548,7 +1780,12 @@ private:
         if (harm != 0.0f) (harm < 0.0f ? set.carrier : set.modulator) = fmWave.get (std::fabs (harm) * (float) (fm::waveCount - 1));
         set.partials = harm < 0.0f ? fm::partialsLeft ((float) set.inc[0] * (2.0f / 4294967296.0f)) : 1.0f;
         set.feedback = feedTurns;
-        fm::render (state, set, shape, voice.ph, voice.e, voice.fmStage, out, n, at, dcCoef - state.airCut * (2.0f * dsp::pi * 140.0f * invRate));
+        const float offset = dcCoef - state.airCut * (2.0f * dsp::pi * 140.0f * invRate);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+        if (!rounding && n == sub && !voice.apart && !voice.owns && fmPair.render (state, set, shape, voice.ph, voice.e, voice.fmStage,
+                                                                  out, offset, voice.fresh)) return;
+#endif
+        fm::render (state, set, shape, voice.ph, voice.e, voice.fmStage, out, n, at, offset);
     }
 
     // FM TONE's first engine: four sine operators in the algorithm ALGO, the modulators' levels from FM ENV A and B.
@@ -2555,9 +2792,16 @@ private:
         }
         return ae < silent;
     }
-    // A span never crosses a control step, a non-volume event or a host block.
+    // A cached span stays inside one control step and one host block.
     uint32_t fmSpan = 0, fmRead = 0;
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    bool fmVolumeOnly = false;
+#endif
     alignas (16) float fmBuffer[voiceCount][sub];
+#if MACHINE_SP16 && defined(__arm__) && defined(__VFP_FP__)
+    uint32_t keyRounding = 0;
+    float keyHz[128];
+#endif
 
 };
 } // namespace machine

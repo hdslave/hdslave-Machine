@@ -161,8 +161,8 @@ constexpr uint32_t most = 32;             // frames in a call at most
 // fractional position. Unlike Width, the return survives a mono fold.
 struct Chorus
 {
-    static constexpr uint32_t mask = 2047;
-    float ring[mask + 1] {};
+    uint32_t mask = 2047;
+    float ring[2048] {};
     uint32_t write = 0, valid = 0, delaySum = 0, prime = 0;
     float scale = 0, tick = 0, slew = 0;
     float low = 0, pole = 0;
@@ -189,6 +189,8 @@ struct Chorus
         delaySum = (uint32_t) (2.0f * 6.53f * scale + 0.5f);
         // Half the longest read, rounded up including interpolation,
         // is shorter than the first possible return (4.53 ms at 8 kHz or above).
+        // Use only the ring needed by the longest tap at this rate.
+        mask = rate <= 56000.0f ? 511 : rate <= 112000.0f ? 1023 : 2047;
         prime = ((delaySum + 1) / 2 + (uint32_t) (2.0f * scale) + 3) / 2;
         pole = 1.0f - std::exp (-2.0f * dsp::pi * 80.0f / rate);
         tick = 1.0f / rate;
@@ -624,7 +626,7 @@ struct State
     float loop[4] {};               // the last outputs of the operator FDBK feeds
     // Per voice. Velocity and sample rate stay fixed until the next strike.
     float tuning[12] {}, bound[2] {};
-    bool unrestricted = false;
+    bool unrestricted = false, changed = false;
     // A per-strike pitch fall. Sample its fourth-power curve in octaves
     // at the center of each control interval, including a partial first
     // interval. Host splits never advance it. At rest use the exact key.
@@ -824,6 +826,9 @@ inline void looped (float* out, const float* wave, float* past, uint32_t n, uint
     uint32x2_t pos = vset_lane_u32 (start + inc, vdup_n_u32 (start), 1);
     float32x2_t before = vld1_f32 (past), last = vld1_f32 (past + 2);
     const uint32x2_t mask = vdup_n_u32 ((1u << below) - 1);
+#if defined(__GNUC__) && !defined(__clang__) && defined(__arm__)
+#pragma GCC unroll 4
+#endif
     for (uint32_t i = 0; i < n; i += 2)
     {
         const uint32x2_t base = independent ? pos : vld1_u32 (p + i);
@@ -905,24 +910,27 @@ inline void halve (Past& s, const float* in, float* out, uint32_t n)
     store (s.odd, o3), store (s.odd + 4, o2), store (s.odd + 8, o1);
 }
 
-// If no operator needed limiting, smaller envelopes cannot raise the sum of squared
-// speeds in contain(). With any limiting, require the exact same envelope pair.
-inline bool tuned (const State& s, const float (&key)[12], float a, float b)
+inline bool sameTuning (const float* saved, const float (&key)[12])
 {
-    const bool fits = s.unrestricted ? a <= s.bound[0] && b <= s.bound[1] : a == s.bound[0] && b == s.bound[1];
-    if (! fits) return false;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     // Compare the twelve tuning words exactly, including the sign of zero.
     // Keep this per-voice check inside the render loop on ARMv7.
     auto changed = [&] (int i) {
-        return veorq_u32 (vreinterpretq_u32_f32 (vld1q_f32 (s.tuning + i)), vreinterpretq_u32_f32 (vld1q_f32 (key + i)));
+        return veorq_u32 (vreinterpretq_u32_f32 (vld1q_f32 (saved + i)), vreinterpretq_u32_f32 (vld1q_f32 (key + i)));
     };
     const uint32x4_t diff = vorrq_u32 (changed (0), vorrq_u32 (changed (4), changed (8)));
     const uint32x2_t pair = vorr_u32 (vget_low_u32 (diff), vget_high_u32 (diff));
     return vget_lane_u64 (vreinterpret_u64_u32 (pair), 0) == 0;
 #else
-    return std::memcmp (s.tuning, key, sizeof (key)) == 0;
+    return std::memcmp (saved, key, sizeof (key)) == 0;
 #endif
+}
+// Without limiting, smaller envelopes cannot raise the sum of squared
+// speeds in contain(). With limiting, require the exact envelope pair.
+inline bool tuned (const State& s, const float (&key)[12], float a, float b)
+{
+    const bool fits = s.unrestricted ? a <= s.bound[0] && b <= s.bound[1] : a == s.bound[0] && b == s.bound[1];
+    return fits && sameTuning (s.tuning, key);
 }
 
 // How much of C's partials is left as it climbs: past an eighth of the rate the high ones would fold back, and of the rest
@@ -1010,6 +1018,131 @@ inline void begin (State& s, const Envelopes& shape, float x, float y, float* en
     }
 }
 
+inline void removeOffset (State& s, float* out, uint32_t n, float offsetCoef)
+{
+    // Two operators a hair apart in pitch beat below hearing, and the voice would lean slowly to one side with them.
+    float x1 = s.x1, lean = s.y1;
+#if defined(__GNUC__) && !defined(__clang__) && defined(__arm__)
+#pragma GCC unroll 8
+#endif
+    for (uint32_t i = 0; i < n; ++i)
+    {
+        const float x = out[i];
+        lean = x - x1 + offsetCoef * lean;
+        x1 = x;
+        out[i] = lean;
+    }
+    s.x1 = x1, s.y1 = lean;
+}
+
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+// Algorithm 1 with a sine carrier on X, two independent wave modulators
+// and steady drive. Share the depth curves, never the oscillators, when
+// voices have identical modulation across the same control interval.
+struct PairBlock
+{
+    alignas (16) float a[fast], b[fast], back[fast];
+    const State* previous = nullptr;
+    float feedback = 0.0f;
+    float end[2] {};
+    [[gnu::hot, gnu::noinline]] bool render (State& s, const Settings& set, const Envelopes& shape, uint32_t* ph, float* env, const uint8_t* stage,
+                 float* out, float offset, bool fresh)
+    {
+        using namespace simd;
+        if (set.algorithm || s.outputs != 1 || s.active != (bit (A) | bit (B1)) || !set.modulator ||
+            !s.driving || s.turns || !s.push.steady() || !s.makeup.steady() || !s.mix[0].steady()) return false;
+        // Only a fresh, uninterrupted attack can use the shared
+        // sample-by-sample path. Leave a margin below 1/32 per frame.
+        if (!s.ramps && (!fresh || stage[0] || stage[1] || shape.attack[0] > 0.03f || shape.attack[1] > 0.03f)) return false;
+        const float full = set.feedback * 0.5f * phaseUnit;
+        auto same = [] (const void* u, const void* v, const void* x, const void* y) {
+            const auto diff = veorq_u8 (vld1q_u8 ((const uint8_t*) u), vld1q_u8 ((const uint8_t*) v));
+            const auto tail = veor_u8 (vld1_u8 ((const uint8_t*) x), vld1_u8 ((const uint8_t*) y));
+            const auto bits = vorr_u8 (vorr_u8 (vget_low_u8 (diff), vget_high_u8 (diff)), tail);
+            return vget_lane_u64 (vreinterpret_u64_u8 (bits), 0) == 0;
+        };
+        static_assert (sizeof (Ramp) == 8 && sizeof (Response) == 12);
+        const bool reuse = previous && previous->ramps == s.ramps && feedback == full &&
+            (s.ramps ? same (s.depth, previous->depth, s.env, previous->env)
+                     : same (s.level, previous->level, &s.level[1].fourth, &previous->level[1].fourth));
+        if (!reuse)
+        {
+            previous = &s;
+            feedback = full;
+            if (s.ramps)
+            {
+                auto fill = [] (float* dest, float from, float to, float step) {
+                    const float times[] { step, step * 2, step * 3, step * 4 };
+                    F t = load (times), delta = all ((to - from) * (1.0f / most));
+                    for (uint32_t i = 0; i < fast; i += 4)
+                    {
+                        store (dest + i, mulAdd (all (from), delta, t));
+                        t = add (t, all (4.0f * step));
+                    }
+                };
+                fill (a, s.depth[0].from, s.depth[0].to, 0.5f);
+                fill (b, s.depth[1].from, s.depth[1].to, 0.5f);
+                if (full > 0.0f)
+                {
+                    const Ramp e { full * s.env[0].from, full * s.env[0].to };
+                    const F start = all (e.from);
+                    const F delta = all ((e.to - e.from) * (1.0f / most));
+                    F t = { 1, 2, 3, 4 };
+                    for (uint32_t i = 0; i < fast; i += 8)
+                    {
+                        twice (back + i, mulAdd (start, delta, t));
+                        t = add (t, all (4.0f));
+                    }
+                }
+            }
+            else
+                for (int k = 0; k < 2; ++k)
+                {
+                    float x = 0.0f;
+                    const F l = all (s.level[k].linear), q = all (s.level[k].fourth);
+                    for (uint32_t i = 0; i < fast; i += 8)
+                    {
+                        float group[4];
+                        for (float& v : group) v = x += shape.attack[k];
+                        F e = load (group);
+                        twice ((k ? b : a) + i, mul (e, mulAdd (l, q, mul (mul (e, e), e))));
+                        if (!k && full > 0.0f) twice (back + i, mul (all (full), e));
+                    }
+                    end[k] = x;
+                }
+        }
+        if (!s.ramps) env[0] = end[0], env[1] = end[1];
+        // Once both modulators have been read for a lane, its carrier
+        // may overwrite the A samples in that lane.
+        alignas (16) float w[fast], v[fast];
+        float* sum = w;
+        if (full > 0.0f && s.ramps && s.env[0].steady())
+            looped<Feedback::constant> (w, set.modulator, s.loop, fast, ph[A], set.inc[A], full * s.env[0].from);
+        else if (full > 0.0f)
+            looped<Feedback::moving> (w, set.modulator, s.loop, fast, ph[A], set.inc[A], 0, nullptr, back);
+        else readFreeWave (w, set.modulator, ph[A], set.inc[A], fast);
+        readFreeWave (v, set.modulator, ph[B1], set.inc[B1], fast);
+        const uint32_t start = ph[C], inc = set.inc[C];
+        const uint32_t first[4] { start, start + inc, start + 2 * inc, start + 3 * inc };
+        U base = load (first);
+        const F gain = all (s.mix[0].to), push = all (s.push.to), makeup = all (s.makeup.to);
+        for (uint32_t i = 0; i < fast; i += 4)
+        {
+            const F bend = mulAdd (mul (load (w + i), load (a + i)), load (v + i), load (b + i));
+            const F carrier = sine (halfTurns (add (base, simd::phase (bend))));
+            const F x = clamp (mul (mul (carrier, gain), push), all (-3.f), all (3.f));
+            const F x2 = mul (x, x), c = all (27.f);
+            store (sum + i, mul (mul (mul (x, add (c, x2)), reciprocal (mulAdd (c, all (9.f), x2))), makeup));
+            base = add (base, all (4 * inc));
+        }
+        for (int k = 0; k < 4; ++k) ph[k] += fast * set.inc[k];
+        halve (s, sum, out, most);
+        removeOffset (s, out, most, offset);
+        return true;
+    }
+};
+#endif
+
 // `n` frames of a voice, from frame `at` of the sub-block (32 frames) they are in, after its begin(). `out` has room
 // for the next multiple of four.
 inline void render (State& s, const Settings& set, const Envelopes& shape, uint32_t* phases, float* env, uint8_t* stage,
@@ -1082,6 +1215,17 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             const float attack = shape.attack[k], end = shape.end[k];
             float e = env[k];
             uint32_t i = 0;
+            if (stage[k] == 0)
+                for (; i + 4 <= n; i += 4)
+                {
+                    const float a = e + attack, b = a + attack, c = b + attack, d = c + attack;
+                    if (d >= 1.0f) break;
+                    level[k][i] = a;
+                    level[k][i + 1] = b;
+                    level[k][i + 2] = c;
+                    level[k][i + 3] = d;
+                    e = d;
+                }
             for (; i < n && stage[k] == 0; ++i)
             {
                 e += attack;
@@ -1433,15 +1577,6 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     }
     halve (s, sum, out, n);
 
-    // Two operators a hair apart in pitch beat below hearing, and the voice would lean slowly to one side with them.
-    float x1 = s.x1, lean = s.y1;
-    for (uint32_t i = 0; i < n; ++i)
-    {
-        const float x = out[i];
-        lean = x - x1 + offsetCoef * lean;
-        x1 = x;
-        out[i] = lean;
-    }
-    s.x1 = x1, s.y1 = lean;
+    removeOffset (s, out, n, offsetCoef);
 }
 } // namespace machine::fm

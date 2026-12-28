@@ -69,7 +69,12 @@ inline uint32_t step (float hz, float invRate)
 inline float exp2Fast (float x)
 {
     x = x < -60.0f ? -60.0f : x > 60.0f ? 60.0f : x;
+#if defined(__arm__) && defined(__ARM_NEON)
+    // Truncation already gives the floor on a nonnegative pitch fall.
+    const float fl = x >= 0.0f ? (float) (int) x : std::floor (x);
+#else
     const float fl = std::floor (x);
+#endif
     const float f = x - fl;
     const float p = 1.0f + f * (0.6939825f + f * (0.2312795f + f * 0.0747380f));
     uint32_t bits;
