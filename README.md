@@ -145,6 +145,19 @@ turning it on fell from 3,772 to 1,894 ARM instructions per 64 frames with one
 voice and from 3,860 to 1,982 with eight. These are Cortex-A9 QEMU counts
 with the controls held fixed across builds. Actual unit timing is untested.
 
+FM TONE V2 shares Drop Time and Sweep Time conversions across notes with
+the same settings. Each note keeps its own timing. The engine also skips
+temporary buffers for unmodulated wavetable reads and fixed carrier gains.
+
+With eight simultaneous notes at 44.1 kHz, the peak attack cost per 64 frames
+fell from 160,578 to 128,358 ARM instructions for Moving Bass and from
+152,430 to 118,962 for Moving Bass Lite. The median during the second swell
+fell by 3.2% and 5.0% respectively. These Cortex-A9 QEMU comparisons use the
+same patches as `a67af57`. All 188 audio fingerprints on each ARM target
+match. Across 13 other FM workloads, total instructions fell 1.14% and
+modeled L1 data misses fell 18.46%. Modeled L1 instruction misses rose
+19.94%. Timing on the physical SP-16 remains unverified.
+
 **Changes in 0.2.17.** For a sharp FM TONE V2 kick, set **Pitch Drop** in LFO
 to about +6.8 octaves and **Drop Time** to 83 ms. On SP-16 tap LFO twice.
 Each new note falls quickly at first and then settles on the played pitch.

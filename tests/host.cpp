@@ -1052,6 +1052,37 @@ void fmEngines()
         loadState (back, stateWithout (state, {230, 231, 232, 233, 234, 235, 236}));
         CHECK (back.value ("FM Width") == 0 && back.value ("FM Mix Sweep") == 0 && back.value ("FM B1 Phase") == 0);
     }
+    // Switch in and out of independent table reads and the single-carrier
+    // drive path. A host split must not affect the ramps or phase history.
+    for (const char* key : { "moving-bass", "moving-bass-lite" })
+    {
+        Instance a, b;
+        CHECK (a.loadPreset (key) && b.loadPreset (key));
+        const std::vector<At> events {
+            { 11, At::on, 48, 1.0 }, { 317, At::param, 0, .71, "Data H" },
+            { 855, At::param, 0, 0., "Data H" }, { 1067, At::param, 0, 0., "Amp Drive" },
+            { 1241, At::param, 0, .83, "Amp Drive" }, { 2123, At::param, 0, .26, "Data G" },
+            { 2386, At::param, 0, 0., "Data G" }, { 3141, At::param, 0, .7, "FM B Level" },
+            { 4049, At::param, 0, .25, "FM B Level" }, { 22501, At::off, 48 }
+        };
+        a.render (.6, events, l, r, 37);
+        b.render (.6, events, l2, r2, 64);
+        CHECK (finite (l) && peak (l) > .01 && l == l2 && r == r2);
+    }
+    // Each note latches its own times. Turning a knob should affect the
+    // next strike without changing the pitch or sweep of a held note.
+    for (const char* time : { "FM Drop Time", "FM Sweep Time" })
+    {
+        Instance a, b;
+        for (auto* m : { &a, &b })
+        {
+            CHECK (m->loadPreset ("moving-bass"));
+            m->setup ({{"FM Mix Sweep", .6}, {"FM Drop Time", .55}, {"FM Sweep Time", .55}});
+        }
+        a.render (.15, {{11, At::on, 48}, {529, At::param, 0, .36, time}, {1573, At::on, 55}}, l, r, 37);
+        b.render (.15, {{11, At::on, 48}, {1573, At::on, 55}}, l2, r2, 64);
+        CHECK (finite (l) && finite (l2) && std::equal (l.begin(), l.begin() + 1573, l2.begin()) && l != l2);
+    }
     // Offset is additive in ratio units. Two settings for the same ratio
     // must null. Verify the new controls also survive old and new states.
     {

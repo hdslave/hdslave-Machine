@@ -444,6 +444,17 @@ private:
     uint64_t shaft = 0; // how far ORGAN's wheels have turned, a key down or not: samples, the bend in them, 24 bits after the point
     drums::Tuning tunings[kitSlots + 1] {}; // the slots', then the machine's on its own
     fm::Wave fmWave;
+    // Pitch drop and mix sweep latch their durations on note-on. A chord
+    // shares the knob conversions, while each voice keeps its own clock.
+    struct StrikeTime
+    {
+        float knob = -1.0f, seconds = 0.0f;
+        float get (float x)
+        {
+            if (knob != x) knob = x, seconds = timeSeconds (x);
+            return seconds;
+        }
+    } dropTime, sweepTime;
     float mixFor = -1.0f, mixX = 1.0f, mixY = 0.0f, harmFor = 0.0f, harmBusy = 1.0f, feedFor = 0.0f, feedTurns = 0.0f;
     // The shared section's coefficients worked out again only when one of its parameters (or the rate) changed.
     bool sharedDirty = true;
@@ -592,13 +603,13 @@ private:
             fmVoice.drop = v[ParamId::fmDrop] * envelopeOctaves;
             if (fmVoice.drop > 0.0f)
             {
-                const float seconds = timeSeconds (v[ParamId::fmDropTime]);
+                const float seconds = dropTime.get (v[ParamId::fmDropTime]);
                 if (seconds > 0.0f) fmVoice.dropStep = invRate / seconds;
                 else fmVoice.drop = 0.0f;
             }
             fmVoice.depthMix = v[ParamId::fmMixSweep];
             if (fmVoice.depthMix != 0.0f)
-                fmVoice.step = invRate / std::max (0.005f, timeSeconds (v[ParamId::fmSweepTime]));
+                fmVoice.step = invRate / std::max (0.005f, sweepTime.get (v[ParamId::fmSweepTime]));
         }
         if (voice.engine != drums::v1 && kind <= efm && kind != fmTone) drumStates[&voice - voices].start (voice.noise.s);
         if (voice.engine != drums::v1 && kind > efm) toneStates[&voice - voices].begin (voice.noise.s, vel, key, firstKey (voice));

@@ -773,6 +773,31 @@ void run (uint32_t phase, uint32_t inc, const Source* by, int sources, Depths de
         depths == exactly ? run<2, exactly> (phase, inc, by, at, n, put)
         : depths == steady ? run<2, steady> (phase, inc, by, at, n, put) : run<2, ramped> (phase, inc, by, at, n, put);
 }
+inline simd::F interpolateWave (const float* wave, const uint32_t* index, simd::U phase)
+{
+    using namespace simd;
+    F at, next;
+    pairs (wave, index, at, next);
+    const F t = fraction<32 - waveBits> (phase);
+    return mulAdd (mulSub (at, at, t), next, t);
+}
+// With no modulation, step the table addresses directly while advancing
+// the four interpolation fractions in parallel. No phase buffer is needed.
+inline void readFreeWave (float* out, const float* table, uint32_t phase, uint32_t inc, uint32_t n)
+{
+    using namespace simd;
+    constexpr int below = 32 - waveBits;
+    const uint32_t first[4] = { phase, phase + inc, phase + 2 * inc, phase + 3 * inc };
+    U a = load (first);
+    const U step = all (4 * inc);
+    for (uint32_t i = 0; i < n; i += 4)
+    {
+        const uint32_t index[4] = { phase >> below, (phase + inc) >> below, (phase + 2 * inc) >> below, (phase + 3 * inc) >> below };
+        store (out + i, interpolateWave (table, index, a));
+        a = add (a, step);
+        phase += 4 * inc;
+    }
+}
 inline void readWave (float* out, const uint32_t* p, const float* wave, uint32_t n)
 {
     using namespace simd;
@@ -781,10 +806,7 @@ inline void readWave (float* out, const uint32_t* p, const float* wave, uint32_t
         const U a = load (p + i);
         alignas (16) uint32_t index[4];
         store (index, shift<32 - waveBits> (a));
-        F at, next;
-        pairs (wave, index, at, next);
-        const F t = fraction<32 - waveBits> (a);
-        store (out + i, mulAdd (mulSub (at, at, t), next, t));
+        store (out + i, interpolateWave (wave, index, a));
     }
 }
 // The operator that modulates itself, from the mean of its outputs two and three back. The one just before would leave
@@ -1147,6 +1169,12 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             });
             continue;
         }
+        // C may still need its high partials reduced below.
+        if (op != C && ! loops && ! sources)
+        {
+            readFreeWave (o, table, phase, inc, count);
+            continue;
+        }
         alignas (16) uint32_t p[fast];
         if (! loops || sources)
             run (phase, inc, by, sources, depths, at, count, [&p] (uint32_t i, U a, U b) { store (p + i, a), store (p + i + 4, b); });
@@ -1189,6 +1217,11 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
 #else
     constexpr bool directRelease = false;
 #endif
+    // With just C audible at a fixed level, DRIVE can take that signal
+    // directly. Keep both gain multiplications in their original order.
+    const bool steadyDrive = s.driving && ! s.turns && s.push.steady() && s.makeup.steady();
+    const bool driveC = steadyDrive && s.outputs == 1 && s.mix[0].steady()
+                        && path.direct == bit (C) && ! path.shaped;
     const bool allTaps = shape.paired && heard == (bit (C) | bit (A) | bit (B1) | bit (B2));
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     // The gain of each tap is shared by both oversamples, including
@@ -1283,7 +1316,20 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             }
         }
     }
-    else
+    else if (! path.shaped && s.mix[0].steady() && s.mix[1].steady()
+             && (path.direct == (bit (C) | bit (B1)) || path.direct == (bit (C) | bit (A))
+                 || path.direct == (bit (C) | bit (B2))))
+    {
+        // Two fixed carriers. C always comes first. B2 shares X with C
+        // on algorithm 3, while A or B1 uses the independent Y gain.
+        const bool shared = path.direct & bit (B2);
+        const float* second = wave[shared ? B2 : (path.direct & bit (A)) ? A : B1];
+        const F x = all (shared ? s.mix[0].to * 0.6f : s.mix[0].to);
+        const F y = shared ? x : all (s.mix[1].to);
+        for (uint32_t i = 0; i < count; i += 4)
+            store (sum + i, mulAdd (mul (load (wave[C] + i), x), load (second + i), y));
+    }
+    else if (! driveC)
     {
         const float* steady[4];
         float gains[4];
@@ -1350,10 +1396,16 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             const F x = clamp (mul (a, push), low, three), x2 = mul (x, x);
             return mul (mul (mul (x, add (c27, x2)), reciprocal (mulAdd (c27, c9, x2))), makeup);
         };
-        if (! s.turns && s.push.steady() && s.makeup.steady())
+        if (steadyDrive)
         {
             const F push = all (s.push.to), makeup = all (s.makeup.to);
-            for (uint32_t i = 0; i < count; i += 4) store (sum + i, clip (load (sum + i), push, makeup));
+            if (driveC)
+            {
+                const F gain = all (s.mix[0].to);
+                for (uint32_t i = 0; i < count; i += 4) store (sum + i, clip (mul (load (wave[C] + i), gain), push, makeup));
+            }
+            else
+                for (uint32_t i = 0; i < count; i += 4) store (sum + i, clip (load (sum + i), push, makeup));
         }
         else
         {
