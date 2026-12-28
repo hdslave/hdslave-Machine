@@ -17,6 +17,7 @@ enum class Role : uint8_t {
     AmpAttack, AmpHold, AmpDecay, AmpRelease, AmpDrive, Volume,
     LfoSpeed, LfoDepth, LfoWave, LfoDest,
     FmAttack, FmDecay, FmEnd, FmLevel, FmMode, FmPhase, FmWidth, FmSweep, FmTime, FmReleaseMix, FmFocus, FmAir, FmDrop, FmDropTime,
+    FmAOffset, FmChorus, FmChorusRate, FmChorusDepth,
 };
 
 struct Row {           // one parameter, as the list shows it
@@ -32,7 +33,7 @@ struct Row {           // one parameter, as the list shows it
     uint16_t steps;    // 0: continuous; else how many choices
 };
 
-inline constexpr int maxRows = 46; // FM Tone with both operator groups and motion controls
+inline constexpr int maxRows = 50; // FM Tone with both operator groups and motion controls
 struct Model {         // what the engine says, each paint
     uint8_t machine;   // stable machine number, in ui/kinds.h order
     uint8_t rowCount;

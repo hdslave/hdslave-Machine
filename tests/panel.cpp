@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cmath>
 #include <dlfcn.h>
 #include <functional>
 #include <set>
@@ -83,6 +84,11 @@ int main (int argc, char** argv)
         assert (remote->get (p, i, &bank) && bank.page_id == i);
         for (int k = 0; k < 6; ++k) assert (paramIndex (bank.param_ids[k]) >= 0), ids.insert (bank.param_ids[k]);
         if (i == 1) assert (bank.param_ids[4] == ParamId::fmB1Phase && bank.param_ids[5] == ParamId::fmWidth);
+        if (i == 35)
+        {
+            const uint32_t motion[] = { ParamId::fmAOffset, ParamId::fmChorus, ParamId::fmChorusRate, ParamId::fmChorusDepth, ParamId::fmDrop, ParamId::fmDropTime };
+            assert (std::equal (std::begin (motion), std::end (motion), bank.param_ids));
+        }
         if (i == 34)
         {
             const uint32_t pitch[] = { ParamId::fmDrop, ParamId::fmDropTime, ParamId::fmMixSweep, ParamId::fmSweepTime, ParamId::lfoSpeed, ParamId::lfoDepth };
@@ -101,7 +107,7 @@ int main (int argc, char** argv)
         }
         assert (bank.param_ids[6] == CLAP_INVALID_ID && bank.param_ids[7] == CLAP_INVALID_ID);
     }
-    assert (ids.size() == 159 && !remote->get (p, remote->count (p), &bank));
+    assert (ids.size() == 163 && !remote->get (p, remote->count (p), &bank));
     const clap_output_events out {nullptr, accept};
     const clap_input_events empty {nullptr, [] (const clap_input_events*) { return 0u; },
                                     [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return nullptr; }};
@@ -340,11 +346,14 @@ int main (int argc, char** argv)
     assert (page == 34);
     frame ("fm-pitch");
     tap (725, 20);
+    assert (page == 35);
+    frame ("fm-motion");
+    tap (725, 20);
     assert (page == 6);
-    tap (460, 170);
+    tap (460, 111);
     frame ("waves");
     tap (715, 25);
-    tap (733, 170);
+    tap (733, 111);
     frame ("destinations");
     tap (715, 25);
     tap (280, 22);
@@ -442,7 +451,7 @@ int main (int argc, char** argv)
     // Automation moves the check without moving the selector. Cancelling
     // leaves the new host value intact, including the longest waveform label.
     tap (720, 22);
-    tap (455, 159);
+    tap (455, 111);
     frame();
     auto oldMenu = pixels;
     change.param_id = ParamId::lfoWave;
@@ -453,7 +462,7 @@ int main (int argc, char** argv)
     tap (720, 22);
     assert (value (ParamId::lfoWave) == 3);
     frame ("sample-hold");
-    tap (455, 159);
+    tap (455, 111);
     tap (695, 145); // Sine, fifth of five full-height waveform choices.
     flush();
     assert (value (ParamId::lfoWave) == 4);
@@ -552,6 +561,16 @@ int main (int argc, char** argv)
     image.width = 780;
     image.height = 285;
     frame ("fm-gates");
+    tap (725, 20);
+    tap (725, 20);
+    tap (725, 20);
+    assert (page == 35 && value (ParamId::fmAOffset) == 0);
+    assert (s->selector_turn (p, 3));
+    flush();
+    assert (std::abs (value (ParamId::fmAOffset) - 0.003) < 1e-6);
+    assert (s->selector_turn (p, -3));
+    flush();
+    assert (value (ParamId::fmAOffset) == 0);
     tap (280, 20);
     s->on_close (p);
     v1->on_open (p);
@@ -563,5 +582,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 159 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 163 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

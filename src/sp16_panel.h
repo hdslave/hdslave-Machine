@@ -10,7 +10,7 @@ using ui::draw::Raster;
 using ui::draw::Ink;
 constexpr auto none = CLAP_INVALID_ID;
 constexpr int kitPages = 7, mixPages = kitPages + 2 * kitSlots;
-constexpr uint32_t kickPages = mixPages + kitSlots, tailPage = kickPages + 2, dropPage = tailPage + 1, pages = dropPage + 1;
+constexpr uint32_t kickPages = mixPages + kitSlots, tailPage = kickPages + 2, dropPage = tailPage + 1, chorusPage = dropPage + 1, pages = chorusPage + 1;
 constexpr uint32_t tailControls[] = { ParamId::fmAir, ParamId::fmReleaseMix, ParamId::fmWidth, ParamId::fmFocus, ParamId::ampRelease, ParamId::volume };
 constexpr const char* tabName[] = {"VOICE", "FM ENV", "MIX", "FILTER", "AMP", "LFO"};
 
@@ -53,6 +53,12 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         std::snprintf (page->page_name, sizeof (page->page_name), "Slot %u %s", slot + 1, bank ? "G-J" : "A-F");
         for (unsigned i = 0; i < (bank ? 4u : 6u); ++i) ids[i] = kitDataId (slot, bank * 6 + i);
         if (bank) ids[4] = kitId (slot, kitLevel), ids[5] = kitId (slot, kitPan);
+    }
+    else if (n == chorusPage)
+    {
+        std::snprintf (page->page_name, sizeof (page->page_name), "FM Motion");
+        ids[0] = fmAOffset, ids[1] = fmChorus, ids[2] = fmChorusRate, ids[3] = fmChorusDepth;
+        ids[4] = fmDrop, ids[5] = fmDropTime;
     }
     else if (n == dropPage)
     {
@@ -99,11 +105,11 @@ uint32_t firstPage (const Plugin& p)
 }
 
 // Keep the Kit and Kick page IDs fixed. FM Tail follows them.
-uint32_t bankPage (const Plugin& p, bool second)
+uint32_t bankPage (const Plugin& p, int bank)
 {
-    if (second && p.panel.tab == Tab::Amp) return tailPage;
-    if (second && p.panel.tab == Tab::Lfo) return dropPage;
-    return firstPage (p) + second;
+    if (bank && p.panel.tab == Tab::Amp) return tailPage;
+    if (bank && p.panel.tab == Tab::Lfo) return bank == 2 ? chorusPage : dropPage;
+    return firstPage (p) + bank;
 }
 
 void suggest (Plugin& p, uint32_t page, bool force = false)
@@ -173,10 +179,11 @@ struct Fields
         }
         return i;
     }
-    int bankAt (Tab tab, int i) const { return place (tab, i) >= 6; }
+    int bankAt (Tab tab, int i) const { return tab == Tab::Lfo && i >= 8 ? 2 : place (tab, i) >= 6; }
     // Its knob on that page, or -2: RESO KICK's ENGINE, an eleventh, is for the touch and the encoder alone.
     int knobAt (Tab tab, int i) const
     {
+        if (tab == Tab::Lfo && i >= 8) return i - 8;
         const int at = place (tab, i);
         return tab == Tab::Voice && at >= 10 && rows[i]->role == Role::Data ? -2 : at - bankAt (tab, i) * 6;
     }
@@ -190,11 +197,12 @@ void chooseTab (Plugin& p, Tab tab, bool toggle)
     a.menu = Menu::None;
     const Fields f (p);
     const unsigned base = firstPage (p);
-    const bool second = toggle && a.page == base && f.n && f.bankAt (tab, f.n - 1);
+    const int last = f.n ? f.bankAt (tab, f.n - 1) : 0;
+    const int bank = toggle && last && a.page == base ? 1 : toggle && last == 2 && a.page == dropPage ? 2 : 0;
     int first = 0;
-    while (second && !f.bankAt (tab, first)) ++first;
+    while (first < f.n && f.bankAt (tab, first) < bank) ++first;
     a.focus = !f.n ? kitId (p.slotPicked, ParamId::kitLevel) : f.rows[first]->id;
-    suggest (p, bankPage (p, second), true);
+    suggest (p, bankPage (p, bank), true);
 }
 
 void sync (Plugin& p)
@@ -314,7 +322,9 @@ bool turn (const void* plugin, int32_t delta)
     else if (a.drag[0] == none)
     {
         const int count = steps (p, a.focus);
-        change (p, a.focus, fraction (p, a.focus) + float (delta) / (count > 1 ? count - 1 : 200), false);
+        // A single tick must be fine enough to set slow beating between operators.
+        const int ticks = count > 1 ? count - 1 : a.focus == ParamId::fmAOffset ? 1000 : 200;
+        change (p, a.focus, fraction (p, a.focus) + float (delta) / ticks, false);
     }
     return true;
 }
@@ -575,6 +585,8 @@ uint32_t render (const void* plugin, const sixteen_screen_surface_t* surface, bo
                 int knob = a.page == bankPage (p, bank) ? f.knobAt (a.tab, i) : -1;
                 if (a.page == tailPage && row.id == ParamId::ampRelease) knob = 4;
                 if (a.page == tailPage && row.id == ParamId::volume) knob = 5;
+                if (a.page == chorusPage && row.id == ParamId::fmDrop) knob = 4;
+                if (a.page == chorusPage && row.id == ParamId::fmDropTime) knob = 5;
                 if (a.page == dropPage)
                 {
                     if (row.id == ParamId::fmMixSweep) knob = 2;

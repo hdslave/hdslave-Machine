@@ -6,7 +6,7 @@
 namespace machine::ui {
 using namespace draw;
 namespace {
-constexpr int listY = 52, rowH = 15, rowsVisible = 8, listW = 196, contextX = 202, contextW = 114;
+constexpr int listY = 52, rowsVisible = 8, listW = 196, contextX = 202, contextW = 114;
 constexpr int headW = contextX, headH = 35, cardY = 176;
 constexpr int bannerY = placeBarRows + headH + 1, plotOffset = listY - bannerY, plotHeight = 97;
 constexpr uint32_t none = 0xffffffffu;
@@ -206,6 +206,15 @@ void listRow(Raster &r, const Row *row, bool focus, bool edit, int rail) {
     r.box(0, 0, r.w, r.h, black);
     if (!row)
         return;
+    if (r.h == 10) {
+        r.box(5, 0, r.w - 5, 9, focus ? selected : panel);
+        r.text(12, 0, row->name, focus ? paper : valueInk, sizeof row->name);
+        int n = textWidth(row->text, sizeof row->text);
+        r.text(147 - n, 0, row->text, focus ? lime : paper, sizeof row->text);
+        bar(r, 154, 4, 39, *row, focus ? lime : muted);
+        r.box(2, rail, 2, 9, lime);
+        return;
+    }
     r.box(5, 0, r.w - 5, 14, focus ? selected : panel);
     if (focus) {
         for (int k = 0; k < 4; ++k)
@@ -399,7 +408,10 @@ bool Screen::paint(const Model &m, const Host &h, Ink *pixels, int stride, bool 
             top_ = cursor_ - rowsVisible + 2;
         top_ = index(top_, maxTop);
     }
-    int target = (cursor_ - top_) * rowH + 2;
+    const bool extended = pinnedTop_ >= 0 && pinnedMax_ - pinnedTop_ == 12 &&
+                          m.rows[pinnedTop_].group == Group::Lfo;
+    const auto list = tileList(extended);
+    int target = (cursor_ - top_) * list.step + (extended ? 0 : 2);
     if (!seen_ || full)
         glideY_ = glideTarget_ = target;
     if (target != glideTarget_) {
@@ -461,17 +473,17 @@ bool Screen::paint(const Model &m, const Host &h, Ink *pixels, int stride, bool 
     if (full || switched || group != oldGroup)
         tile(0, bannerY, contextX, 13, [&](Raster &r) { tabs(r, machine, group, 0); });
     const int lim = pinnedMax_ >= 0 ? std::min(count(m), pinnedMax_) : count(m);
-    for (int j = 0; j < rowsVisible; ++j) {
-        int i = top_ + j, old = lastTop_ + j, y = j * rowH;
+    for (int j = 0; j < list.rows; ++j) {
+        int i = top_ + j, old = lastTop_ + j, y = j * list.step;
         const Row *row = i < lim ? m.rows + i : nullptr;
         bool focus = i == cursor_, wasFocus = old == lastCursor_;
         bool railDirty = rail != glideY_ &&
-                         ((rail < y + rowH && rail + 10 > y) || (glideY_ < y + rowH && glideY_ + 10 > y));
+                         ((rail < y + list.step && rail + 10 > y) || (glideY_ < y + list.step && glideY_ + 10 > y));
         bool dirty = full || top_ != lastTop_ || (row != nullptr) != (old < count(previous_)) ||
                      (row && rowDiff(*row, previous_.rows[i])) || focus != wasFocus ||
                      (focus && editing_ != lastEditing_) || railDirty;
         if (dirty)
-            tile(0, listY + y, listW, rowH, [&](Raster &r) { listRow(r, row, focus, editing_, rail - y); });
+            tile(0, list.y + y, listW, list.step, [&](Raster &r) { listRow(r, row, focus, editing_, rail - y); });
     }
     bool plotDirty = full || switched || group != oldGroup || count(m) != count(previous_) ||
                      (machine == 8 && (slot != slotId(previous_) || drum != previous_.kitMachines[slot]));

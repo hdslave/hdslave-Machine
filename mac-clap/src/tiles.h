@@ -158,18 +158,19 @@ bool CLAP_ABI machineTilesHitTest (const clap_plugin_t* plugin, uint32_t tile, i
         return true;
     }
 
-    // 3. Left parameter list (x: 0..198, y: 55..167, rowH = 14)
-    if (x >= 0 && x < 198 && y >= 55 && y < 55 + 8 * 14)
+    // 3. Left parameter list
+    const auto list = ui::tileList (tile == 5 && maxRow - top == 12);
+    if (x >= 0 && x < 198 && y >= list.y && y < list.y + list.rows * list.step)
     {
-        const int visIdx = (y - 55) / 14;
+        const int visIdx = (y - list.y) / list.step;
         const int rIdx = top + visIdx;
         if (rIdx >= top && rIdx < maxRow)
         {
             const uint32_t id = p.model.rows[rIdx].id;
             out_spot->x = 4;
-            out_spot->y = (int16_t) (55 + visIdx * 14);
+            out_spot->y = (int16_t) (list.y + visIdx * list.step);
             out_spot->w = 192;
-            out_spot->h = 14;
+            out_spot->h = list.step;
             if (id == slotRowId)
             {
                 out_spot->kind = HDSLAVE_HOTSPOT_ACTION;
@@ -243,9 +244,10 @@ void CLAP_ABI machineTilesFocus (const clap_plugin_t* plugin, uint32_t tile, int
     fillModel (p);
     int top = 0, maxRow = (int) p.model.rowCount;
     machineTileRange (p.model, tile, top, maxRow);
-    if (x >= 0 && x < 198 && y >= 55 && y < 55 + 8 * 14)
+    const auto list = ui::tileList (tile == 5 && maxRow - top == 12);
+    if (x >= 0 && x < 198 && y >= list.y && y < list.y + list.rows * list.step)
     {
-        const int rIdx = top + (y - 55) / 14;
+        const int rIdx = top + (y - list.y) / list.step;
         if (rIdx >= top && rIdx < maxRow)
             ui::TilesAccess::tileCursor (p.screen, tile) = rIdx;
     }

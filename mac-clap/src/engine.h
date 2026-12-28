@@ -133,6 +133,7 @@ public:
     {
         rate = (float) sampleRate;
         fmWidthBus.prepare (rate);
+        fmChorusBus.prepare (rate);
         invRate = 1.0f / rate;
         openOct = std::log2 (std::min (0.42f * rate, 19500.0f));
         dcCoef = 1.0f - 2.0f * dsp::pi * 10.0f / rate;
@@ -157,6 +158,7 @@ public:
         subLeft = 0;
         shaft = 0;
         fmWidthBus.reset();
+        fmChorusBus.reset();
         lfoHeld = 0.0f;
         bendSemis = 0.0f;
         wheel = 0.0f;
@@ -279,6 +281,7 @@ public:
     void allNotesOff()
     {
         fmWidthBus.reset();
+        fmChorusBus.reset();
         for (auto& voice : voices)
             if (voice.on) chokeVoice (voice);
     }
@@ -306,9 +309,17 @@ public:
             // Only the V2 FM bus has a side signal. The normal mono path
             // has no delay reads. Keep the two paths on the same grid.
             const float amount = v[ParamId::fmWidth];
-            const bool stereo = (amount > 0.0f || fmWidthBus.valid) && right && machineKind() == fmTone &&
+            const bool wide = (amount > 0.0f || fmWidthBus.valid) && right;
+            const float chorus = v[ParamId::fmChorus];
+            const bool moving = chorus > 0.0f || fmChorusBus.valid;
+            const bool liveFm = (wide || moving) && machineKind() == fmTone &&
                 std::any_of (std::begin (voices), std::end (voices), [] (const Voice& x) {
                     return x.on && x.kind == fmTone && x.engine != drums::v1;
+                });
+            const bool stereo = liveFm && wide;
+            const bool foreign = moving && liveFm &&
+                std::any_of (std::begin (voices), std::end (voices), [] (const Voice& x) {
+                    return x.on && (x.kind != fmTone || x.engine == drums::v1);
                 });
             // Keep the bass centered, then bring the sides in as the
             // last key fades. One control update for the whole FM bus.
@@ -350,6 +361,15 @@ public:
                     renderVoice (voice, left + done, right != nullptr ? right + done : scratch, n, boundary, subEnd, at);
                     if (apart) swapSection (voice), voice.on = voice.on && ! (subEnd && voice.gainTo == 0.0f); // faded out
                 }
+            if (moving)
+            {
+                // Never process a V1 note or an outgoing kit voice through
+                // the mono return while a machine change is fading it out.
+                if (liveFm && !foreign)
+                    fmChorusBus.apply (left + done, right ? right + done : nullptr, n, at, chorus,
+                                       v[ParamId::fmChorusRate], v[ParamId::fmChorusDepth]);
+                else fmChorusBus.reset();
+            }
             if (stereo)
             {
                 fmWidthBus.apply (left + done, right + done, n, amount, focus);
@@ -379,6 +399,7 @@ private:
     float rate = 48000.0f, invRate = 1.0f / 48000.0f, dcCoef = 0.9987f;
     // MODAL's noise burst's fall and its level against the rate, PLUCK's TENSION glide; the default patch's strike.
     float modalNoiseCoef = 0.0f, modalNoiseRate = 1.0f, pluckTensionCoef = 0.0f, modalStrikeRef = 1.0f;
+    fm::Chorus fmChorusBus;
     fm::Width fmWidthBus;
     float v[ParamId::end] {};
     Voice voices[voiceCount];
@@ -974,7 +995,8 @@ private:
             }
             float hz = voice.noteHz * pitchRatio;
             if (state.drop > 0.0f) hz = state.fallingPitch (hz, sub - at);
-            const float key[] { hz, p.v[1], p.v[2], p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
+            const float ratioA = std::max (0.25f, p.v[2] + v[ParamId::fmAOffset]);
+            const float key[] { hz, p.v[1], ratioA, p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
                                 fmLevels[0], fmLevels[1], fmLevels[2] };
             const float a = voice.fmStage[0] == 0 ? 1.0f : voice.e[0], b = voice.fmStage[1] == 0 ? 1.0f : voice.e[1];
             for (int k = 0; k < 3; ++k) state.previous[k] = state.level[k];
@@ -983,7 +1005,7 @@ private:
                 std::memcpy (state.tuning, key, sizeof (key));
                 state.bound[0] = a, state.bound[1] = b;
                 const float detune = fm::detuneRatio (p.knob[5]);
-                const float hzs[] { hz * p.v[1], hz * (p.v[2] + detune), hz * p.v[3], hz * (p.v[8] + fm::detuneB2 (p.knob[5])) };
+                const float hzs[] { hz * p.v[1], hz * (ratioA + detune), hz * p.v[3], hz * (p.v[8] + fm::detuneB2 (p.knob[5])) };
                 for (int k = 0; k < 4; ++k) voice.fmInc[k] = dsp::step (hzs[k], 0.5f * invRate);
                 const float harm = std::fabs (p.v[4]) * (float) (fm::waveCount - 1);
                 if (harmFor != harm) harmFor = harm, harmBusy = fm::busyness (harm);

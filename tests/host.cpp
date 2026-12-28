@@ -456,19 +456,29 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 159);
+    CHECK (count == 163);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
         clap_param_info info {};
         CHECK (m.params->get_info (m.plugin, i, &info));
         CHECK (seen.insert (info.id).second);
-        if (i >= 148) CHECK (info.id == 228 + (i - 148) && (i == 158 || info.default_value == (i == 153 ? 0.75 : 0.0)) && info.max_value == 1);
+        if (i >= 148) CHECK (info.id == 228 + (i - 148));
+        if (i >= 148 && i < 159) CHECK ((i == 158 || info.default_value == (i == 153 ? 0.75 : 0.0)) && info.max_value == 1);
+        if (i == 159) CHECK (info.min_value == -.5 && info.max_value == .5 && info.default_value == 0.);
+        if (i == 160) CHECK (info.min_value == 0 && info.max_value == 1 && info.default_value == 0.);
+        if (i == 161) CHECK (std::fabs (info.min_value - .1) < 1e-6 && info.max_value == 3 && info.default_value == 1.);
+        if (i == 162) CHECK (info.min_value == 0 && info.max_value == 2 && std::fabs (info.default_value - 1.1) < 1e-6);
         CHECK (info.default_value >= info.min_value && info.default_value <= info.max_value);
         CHECK ((info.flags & CLAP_PARAM_IS_AUTOMATABLE) != 0);
         double v = 0.0;
         CHECK (m.params->get_value (m.plugin, info.id, &v) && v == info.default_value);
     }
+    CHECK (m.id ("FM A Offset") == 239 && m.id ("FM Chorus") == 240);
+    CHECK (m.id ("FM Chorus Rate") == 241 && m.id ("FM Chorus Depth") == 242);
+    CHECK (m.value ("FM A Offset") == 0 && m.value ("FM Chorus") == 0);
+    CHECK (m.text ("FM A Offset", .25) == "+0.250x" && m.text ("FM Chorus Rate", 1.) == "1.00Hz");
+    CHECK (m.text ("FM Chorus Depth", 1.25) == "1.25ms");
     CHECK (m.id ("FM Pitch Drop") == 237 && m.id ("FM Drop Time") == 238);
     CHECK (m.value ("FM Pitch Drop") == 0. && m.text ("FM Pitch Drop", 1.) == "+7.0oc");
     CHECK (std::fabs (m.value ("FM Drop Time") - std::log (161.) / std::log (20000.)) < 1e-6);
@@ -922,7 +932,7 @@ void fmEngines()
         a.setup (patch);
         b.setup (patch);
         a.setup ({{"Data J", 0.}});
-        b.setup ({{"Data J", 0.}, {"FM A Mode", 1.}, {"FM B Mode", 1.}, {"FM Mix Sweep", 1.}, {"FM Width", 1.}, {"FM B1 Phase", .5}});
+        b.setup ({{"Data J", 0.}, {"FM A Mode", 1.}, {"FM B Mode", 1.}, {"FM Mix Sweep", 1.}, {"FM Width", 1.}, {"FM B1 Phase", .5}, {"FM Chorus", .8}, {"FM A Offset", .25}});
         a.render (.8, notes, l, r);
         b.render (.8, notes, l2, r2);
         CHECK (l == l2 && r == r2);
@@ -1041,6 +1051,63 @@ void fmEngines()
         CHECK (back.value ("FM Width") > .32 && back.value ("FM Release Mix") == 0 && back.value ("FM Focus") == 0);
         loadState (back, stateWithout (state, {230, 231, 232, 233, 234, 235, 236}));
         CHECK (back.value ("FM Width") == 0 && back.value ("FM Mix Sweep") == 0 && back.value ("FM B1 Phase") == 0);
+    }
+    // Offset is additive in ratio units. Two settings for the same ratio
+    // must null. Verify the new controls also survive old and new states.
+    {
+        Instance a, b, loaded;
+        a.setup (patch);
+        b.setup (patch);
+        a.setup ({{"Data C", 6. / 22.}, {"FM A Offset", .5}});
+        b.setup ({{"Data C", 7. / 22.}});
+        a.render (.25, {{0, At::on, 48}}, l, r, 37);
+        b.render (.25, {{0, At::on, 48}}, l2, r2, 64);
+        CHECK (l == l2 && r == r2);
+        a.setup ({{"FM Chorus", .71}, {"FM Chorus Rate", 1.25}, {"FM Chorus Depth", 1.5}});
+        const auto state = savedState (a);
+        loadState (loaded, state);
+        CHECK (loaded.value ("FM A Offset") == .5 && loaded.value ("FM Chorus") > .7);
+        CHECK (loaded.value ("FM Chorus Depth") == 1.5 && loaded.value ("FM Chorus Rate") == 1.25);
+        loadState (loaded, stateWithout (state, {239, 240, 241, 242}));
+        CHECK (loaded.value ("FM A Offset") == 0. && loaded.value ("FM Chorus") == 0.);
+    }
+    for (int rate : {8000, 44100, 48000, 192000})
+    {
+        std::vector<float> reference;
+        for (unsigned block : {1u, 37u, 64u, 128u, 4096u})
+        {
+            Instance bus (rate);
+            bus.setup (patch);
+            bus.setup ({{"FM A Offset", .26}, {"FM Chorus", .87}, {"FM Chorus Depth", 2.}, {"FM Chorus Rate", 3.}});
+            bus.render (.25, {{11, At::on, 48}, {297, At::param, 0, -0.5, "FM A Offset"},
+                              {331, At::param, 0, 0., "FM Chorus Depth"}, {651, At::param, 0, .1, "FM Chorus Rate"},
+                              {747, At::param, 0, 1.3, "FM Chorus Depth"}, {813, At::on, 51},
+                              {1053, At::off, 48}, {1527, At::param, 0, 0., "FM Chorus"}}, l, r, block);
+            CHECK (l == r && finite (l) && peak (l, 11) > .001);
+            if (block == 1) reference = l;
+            else CHECK (l == reference);
+        }
+    }
+    // A reflected return must be audible in mono. Depth and rate
+    // independently change that return, but do nothing on a dry patch.
+    {
+        const std::vector<At> tone {{9, At::on, 49}, {550, At::on, 56}};
+        Instance dry, bypass, moving, fixed, faster;
+        for (auto* m : {&dry, &bypass, &moving, &fixed, &faster}) m->setup (patch);
+        bypass.setup ({{"FM Chorus Rate", 2.}, {"FM Chorus Depth", .4}});
+        for (auto* m : {&moving, &fixed, &faster}) m->setup ({{"FM Chorus", .85}});
+        fixed.setup ({{"FM Chorus Depth", 0.}});
+        faster.setup ({{"FM Chorus Rate", 2.}});
+        dry.render (.17, tone, l, r, 64);
+        bypass.render (.17, tone, l2, r2, 37);
+        CHECK (l == l2 && r == r2);
+        moving.render (.17, tone, l2, r2, 37);
+        CHECK (l != l2 && l2 == r2);
+        for (auto* m : {&fixed, &faster})
+        {
+            m->render (.17, tone, l, r, 128);
+            CHECK (l != l2 && l == r);
+        }
     }
     // A fresh V2 pitch envelope starts on each note, including one
     // starting between control ticks. Return to the key after the fall.

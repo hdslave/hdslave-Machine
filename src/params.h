@@ -352,6 +352,7 @@ enum : uint32_t
     fmB1Phase, fmWidth, fmMixSweep, fmSweepTime, // 230-233
     fmReleaseMix, fmFocus, fmAir, // 234-236
     fmDrop, fmDropTime, // 237, 238
+    fmAOffset, fmChorus, fmChorusRate, fmChorusDepth, // 239-242
     end,
 };
 }
@@ -375,7 +376,7 @@ constexpr int dataOf (uint32_t id)
 
 enum class ParamKind : uint8_t { continuous, choice };
 // How a parameter's own value reads (Data ones read through their machine's DataSpec instead).
-enum class Text : uint8_t { machine, data, kitMachine, kitData, unit, signedUnit, freq, time, timeInf, choice, octavesEnv, lfoHz, volume };
+enum class Text : uint8_t { machine, data, kitMachine, kitData, unit, signedUnit, freq, time, timeInf, choice, octavesEnv, lfoHz, volume, ratioOffset, chorusHz, chorusMs };
 
 inline const char* const filterTypes[] = { "LP", "HP", "BP" };
 inline const char* const lfoWaves[] = { "TRI", "SAW", "SQR", "S+H", "SINE" };
@@ -489,6 +490,10 @@ struct ParamTable
         add (fmAir, "FM Air", "AIR", "Amp", 0, 1, 0, ParamKind::continuous, Text::unit);
         add (fmDrop, "FM Pitch Drop", "PIT DROP", "LFO", 0, 1, 0, ParamKind::continuous, Text::octavesEnv);
         add (fmDropTime, "FM Drop Time", "DROP TIME", "LFO", 0, 1, timeKnob (0.08f), ParamKind::continuous, Text::time);
+        add (fmAOffset, "FM A Offset", "A OFFSET", "LFO", -0.5f, 0.5f, 0, ParamKind::continuous, Text::ratioOffset);
+        add (fmChorus, "FM Chorus", "CHORUS", "LFO", 0, 1, 0, ParamKind::continuous, Text::unit);
+        add (fmChorusRate, "FM Chorus Rate", "CH RATE", "LFO", 0.1f, 3, 1, ParamKind::continuous, Text::chorusHz);
+        add (fmChorusDepth, "FM Chorus Depth", "CH DEPTH", "LFO", 0, 2, 1.1f, ParamKind::continuous, Text::chorusMs);
     }
 };
 inline const ParamTable params {};
@@ -600,6 +605,9 @@ inline void formatParam (const Param& p, float v, uint8_t machineKind, uint8_t s
         case Text::kitData:
             formatData (dataSpec (slotKind, (uint32_t) dataOf (p.id)), v, text, size);
             break;
+        case Text::ratioOffset: std::snprintf (text, size, "%+.3fx", v); break;
+        case Text::chorusHz: std::snprintf (text, size, "%.2fHz", v); break;
+        case Text::chorusMs: std::snprintf (text, size, "%.2fms", v); break;
         case Text::unit: std::snprintf (text, size, "%d", (int) std::lround (v * 100.0f)); break;
         case Text::signedUnit: std::snprintf (text, size, "%+d", (int) std::lround (v * 100.0f)); break;
         case Text::freq:

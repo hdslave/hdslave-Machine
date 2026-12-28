@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Translate Digitone ratio, harmonic and optional envelope fields to normalized Machine FM Tone controls.
+"""Translate Digitone ratio, harmonic and optional envelope fields to Machine FM Tone controls.
 
 A steps from https://www.elektronauts.com/t/digitone-question-list-of-ratio-multipliers/50691
 HARM's midpoint is inferred from the 37..89 range in the reference bank.
@@ -38,10 +38,14 @@ def controls(a_index, harm, a_trig=None, b_trig=None):
         raise ValueError('HARM must be between 37 and 89')
     ratio = A_RATIOS[int(a_index)]
     table = machine_ratios()
-    if ratio not in table:
-        raise ValueError(f'Machine has no exact {ratio:g}x A ratio')
-    return {3: table.index(ratio) / (len(table) - 1), 5: 0.5 + (harm - 63) / 52,
-            **envelope_modes(a_trig, b_trig)}
+    # Keep existing coarse positions. V2 adds the difference before detune.
+    index = min(range(len(table)), key=lambda i: abs(ratio - table[i]))
+    offset = ratio - table[index]
+    result = {3: index / (len(table) - 1), 5: 0.5 + (harm - 63) / 52,
+              **envelope_modes(a_trig, b_trig)}
+    if offset:
+        result[239] = offset
+    return result
 
 
 if __name__ == '__main__':

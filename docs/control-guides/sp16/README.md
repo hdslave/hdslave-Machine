@@ -28,7 +28,7 @@ Changing engines loads that engine’s default voice controls. Your filter, amp 
 | Change its value | Drag right or up to increase it, left or down to decrease it. Turn the selector for fine adjustments. |
 | Find the default | Look for the short mark below the slider. |
 | Use a hardware knob | Match its number to the badge beside the control. |
-| Switch knob banks | Tap the active **VOICE**, **SLOT**, **AMP** or **FM ENV** tab again when it shows a bank number. You can also tap a label with double chevrons. |
+| Switch knob banks | Tap the active **VOICE**, **SLOT**, **AMP**, **LFO** or **FM ENV** tab again when it shows a bank number. You can also tap a label with double chevrons. |
 | Choose from a list | Tap the value beside a downward triangle. A small slip of the finger still counts as a tap. Tap an option to apply it. |
 
 The host controls which knob bank is active and can override a request from Machine.
@@ -66,6 +66,17 @@ In 0.2.17 tap **LFO** again in FM Tone to open bank 2. For a kick, choose V2, se
 | Knob 1 | Knob 2 | Knob 3 | Knob 4 | Knob 5 | Knob 6 |
 | --- | --- | --- | --- | --- | --- |
 | Pitch drop | Drop time | Mix sweep | Sweep time | Speed | Depth |
+
+In the development build, tap **LFO** once more for FM Tone V2 bank 3.
+Try Ratio A at 3 with **A offset** at +0.25 for a 3.25× ratio before Detune.
+Use the selector to fine-tune A offset in steps of 0.001.
+Set **Chorus** to 80, **Ch rate** to 1 Hz and **Ch depth** to 1.15 ms.
+Listen for two swells per cycle as the delay times move in opposite directions.
+Zero Chorus bypasses the delays. Width remains independent.
+
+| Knob 1 | Knob 2 | Knob 3 | Knob 4 | Knob 5 | Knob 6 |
+| --- | --- | --- | --- | --- | --- |
+| A offset | Chorus | Ch rate | Ch depth | Pitch drop | Drop time |
 
 On **FM ENV**, knob 6 replaces the duplicate Mix shortcuts in 0.2.15. Bank 1 sets **Rel Mix** and bank 2 sets **Focus**. Both start at zero. For a brighter tail on algorithm 7, raise A End, set Mix near X, set Rel Mix to +40 and play a note with a long amp release. Listen for more of the B pair after you lift the key. Negative values pull toward X. Strike again after changing Rel Mix. With Width up, turn Focus while playing to center the bass and bring the stereo image inward as the last note fades.
 

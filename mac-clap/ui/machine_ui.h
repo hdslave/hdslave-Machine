@@ -10,6 +10,14 @@ namespace machine::ui {
 constexpr int width = 320, height = 218; // the canvas
 constexpr int placeBarRows = 2;          // rows 0-1 lie under Melodee's place bar
 
+// A pinned FM modulation tile has twelve controls in the same 120 pixels.
+struct TileList {
+    int y, step, rows;
+};
+constexpr TileList tileList(bool extended) {
+    return extended ? TileList{52, 10, 12} : TileList{52, 15, 8};
+}
+
 enum class Group : uint8_t { Machine, Slot, Filter, Amp, Lfo, FmEnv };
 enum class Role : uint8_t {
     Machine, Data, KitSlot, KitMachine, Level, Pan,
@@ -17,6 +25,7 @@ enum class Role : uint8_t {
     AmpAttack, AmpHold, AmpDecay, AmpRelease, AmpDrive, Volume,
     LfoSpeed, LfoDepth, LfoWave, LfoDest,
     FmAttack, FmDecay, FmEnd, FmLevel, FmMode, FmPhase, FmWidth, FmSweep, FmTime, FmReleaseMix, FmFocus, FmAir, FmDrop, FmDropTime,
+    FmAOffset, FmChorus, FmChorusRate, FmChorusDepth,
 };
 
 struct Row {           // one parameter, as the list shows it
@@ -32,7 +41,7 @@ struct Row {           // one parameter, as the list shows it
     uint16_t steps;    // 0: continuous; else how many choices
 };
 
-inline constexpr int maxRows = 46; // FM Tone with both operator groups and motion controls
+inline constexpr int maxRows = 50; // FM Tone with both operator groups and motion controls
 struct Model {         // what the engine says, each paint
     uint8_t machine;   // stable machine number, in ui/kinds.h order
     uint8_t rowCount;

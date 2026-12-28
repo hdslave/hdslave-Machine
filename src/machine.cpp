@@ -713,6 +713,10 @@ void fillModel (Plugin& p)
         addShared (p, ui::Group::Lfo, ui::Role::FmTime, fmSweepTime, kind);
         addShared (p, ui::Group::Lfo, ui::Role::FmDrop, fmDrop, kind);
         addShared (p, ui::Group::Lfo, ui::Role::FmDropTime, fmDropTime, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmAOffset, fmAOffset, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmChorus, fmChorus, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmChorusRate, fmChorusRate, kind);
+        addShared (p, ui::Group::Lfo, ui::Role::FmChorusDepth, fmChorusDepth, kind);
     }
 }
 

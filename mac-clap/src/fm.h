@@ -157,6 +157,95 @@ inline constexpr Algorithm algorithms[8] = {
 
 constexpr uint32_t most = 32;             // frames in a call at most
 
+// A pair of reflected taps on the FM sum. The two reads share one
+// fractional position. Unlike Width, the return survives a mono fold.
+struct Chorus
+{
+    static constexpr uint32_t mask = 2047;
+    float ring[mask + 1] {};
+    uint32_t write = 0, valid = 0, center = 0, limit = 0;
+    float scale = 0, tick = 0, slew = 0;
+    float low = 0, pole = 0;
+    // 12.20 samples. Even a 192 kHz tap fits and the moving address
+    // stays in integer registers between control updates.
+    static constexpr unsigned bits = 20, unit = 1u << bits;
+    float phase = 0, depth = 0, wet = 0, step = 0;
+    int32_t offset = 0, slope = 0;
+
+    void reset()
+    {
+        write = valid = 0;
+        low = 0.0f;
+        phase = 0.17f;
+        depth = wet = step = 0;
+        offset = slope = 0;
+    }
+    void prepare (float rate)
+    {
+        // At 192 kHz, 6.43 + 2 ms plus the second read fits 2048.
+        scale = 0.001f * std::min (rate, 192000.0f);
+        center = std::max (2u, (uint32_t) (6.43f * scale + 0.5f));
+        limit = center + (uint32_t) (2.0f * scale) + 2;
+        pole = 1.0f - std::exp (-2.0f * dsp::pi * 80.0f / rate);
+        tick = 1.0f / rate;
+        slew = 1.0f - std::exp (-180.0f * most / rate);
+        reset();
+    }
+    // Work out a linear segment only at boundaries of the engine grid.
+    // Host splits pick up the same slope and position, even at a turn.
+    void control (float mix, float speed, float amount, uint32_t frames)
+    {
+        auto triangle = [] (float p) { return 1.0f - 4.0f * std::fabs (p - 0.5f); };
+        if (! valid)
+        {
+            depth = amount;
+            offset = (int32_t) (scale * (depth * triangle (phase)) * unit);
+        }
+        float next = phase + speed * tick * (float) frames;
+        if (next >= 1.0f) next -= 1.0f;
+        phase = next;
+        depth += slew * (amount - depth);
+        const float inv = 1.0f / (float) frames;
+        slope = (int32_t) ((scale * (depth * triangle (phase)) * unit - (float) offset) * inv);
+        step = (0.5f * mix - wet) * (slew * inv);
+    }
+    template<bool warm>
+    void process (float* l, float* r, uint32_t n)
+    {
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const float x = l[i];
+            const uint32_t lag = (center << bits) + (uint32_t) offset;
+            const uint32_t a = lag >> bits, b = 2 * center - a;
+            const float f = (float) (lag & (unit - 1)) * (1.0f / unit);
+            // Do not read across a reset, even on a one-frame callback.
+            const uint32_t j = write - a, k = write - b;
+            const float pair = (!warm || a < valid ? ring[j & mask] : 0.0f)
+                             + (!warm || b < valid ? ring[k & mask] : 0.0f);
+            const float next = (!warm || a + 1 < valid ? ring[(j - 1) & mask] : 0.0f)
+                             + (!warm || b - 1 < valid ? ring[(k + 1) & mask] : 0.0f);
+            // Send the upper band to the taps so the sub stays centered.
+            low += pole * (x - low);
+            const float send = x - low;
+            ring[write] = send;
+            write = (write + 1) & mask;
+            if (warm) ++valid;
+            const float y = x + wet * (0.5f * (pair + f * (next - pair)) - send);
+            l[i] = y;
+            if (r) r[i] = y;
+            wet += step;
+            offset += slope;
+        }
+    }
+    [[gnu::noinline]] void apply (float* l, float* r, uint32_t n, uint32_t at, float mix, float speed, float amount)
+    {
+        if (!at || !valid) control (mix, speed, amount, most - at);
+        if (valid < limit) process<true> (l, r, n);
+        else process<false> (l, r, n);
+        if (at + n == most && mix == 0.0f && wet < 1e-6f) reset();
+    }
+};
+
 // FM bus width. Two independent, slowly moving taps of the upper band
 // add a difference signal only. No second set of operators or filters.
 // Reset invalidates the history in constant time, even during playback.

@@ -45,7 +45,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
-This version shares the MPC synthesis engine, 159 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 35 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+The development build shares the MPC synthesis engine, 163 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 36 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
 
 On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
 
@@ -126,6 +126,13 @@ CLAP, HI-HAT, CYM/BELL and FM DRUM, and V1 / V2 on the others. A new drum starts
 ENGINE takes effect on the next note. Older projects without an engine marker load on V1, including saves from the
 unreleased 0.2.5 and 0.2.6 builds. A project saved since 0.2.7 remembers each engine and any inactive controls,
 including a second B ratio of 0.25 on FM TONE's V1.
+
+**FM Tone V2 in development.** Use **A Offset** to tune the A operator between
+coarse ratios. An offset of +0.25 with Ratio A at 3 gives 3.25 times the key
+before Detune. **Chorus** brings out a second kind of movement. A pair of short
+delays moves in opposite directions so the partials swell and recede even in
+mono. Try 80% at 1 Hz with 1.15 ms of depth. Width still controls the sides.
+Both A Offset and Chorus default to zero. On SP-16, tap **LFO** to reach bank 3.
 
 **Changes in 0.2.17.** For a sharp FM TONE V2 kick, set **Pitch Drop** in LFO
 to about +6.8 octaves and **Drop Time** to 83 ms. On SP-16 tap LFO twice.
@@ -332,7 +339,9 @@ saved projects are unchanged.
   zero-based A step and decoded HARM word divided by 256 to normalized Machine IDs 3 and 5.
   The 37–89 HARM range and its midpoint of 63 are inferred from the reference bank.
   Add `--a-trig 0 --b-trig 1` for a gated A and triggered B. The helper translates the two optional
-  trigger flags to mode IDs 228 and 229. It reports unrepresentable steps such as 4.75×. Check it with `python3 tests/test_fm_tone_map.py`.
+  trigger flags to mode IDs 228 and 229. For intermediate ratios such as 4.75×, the development build
+  uses ID 239 in ratio units alongside ID 3. Start from zero offset when the helper omits that ID.
+  Check all 36 A steps with `python3 tests/test_fm_tone_map.py`.
 
   <details>
   <summary>V1's algorithms</summary>

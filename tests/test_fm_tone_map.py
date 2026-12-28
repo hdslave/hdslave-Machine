@@ -15,11 +15,14 @@ class FmToneMap(unittest.TestCase):
         table = machine_ratios()
         for index, ratio in enumerate(steps):
             with self.subTest(index=index):
-                if ratio not in table:
-                    with self.assertRaisesRegex(ValueError, 'no exact'):
-                        controls(index, 63)
-                else:
-                    self.assertEqual(controls(index, 63)[3], table.index(ratio) / (len(table) - 1))
+                params = controls(index, 63)
+                coarse = table[round(params[3] * (len(table) - 1))]
+                offset = params.get(239, 0)
+                self.assertLessEqual(abs(offset), 0.5)
+                self.assertEqual(coarse + offset, ratio)
+                if ratio in table:
+                    self.assertNotIn(239, params)
+                    self.assertEqual(params[3], table.index(ratio) / (len(table) - 1))
 
     def test_pitch_and_harm_are_independent(self):
         self.assertEqual(controls(9, 63), {3: 7 / 22, 5: 0.5})

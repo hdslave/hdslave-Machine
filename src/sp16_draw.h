@@ -52,6 +52,10 @@ const char* controlName (int voice, const Row& row)
     if (row.role == Role::FmAir) return "Air";
     if (row.role == Role::FmFocus) return "Focus";
     if (row.role == Role::FmTime) return "Sweep time";
+    if (row.role == Role::FmAOffset) return "A offset";
+    if (row.role == Role::FmChorus) return "Chorus";
+    if (row.role == Role::FmChorusRate) return "Ch rate";
+    if (row.role == Role::FmChorusDepth) return "Ch depth";
     if (row.role == Role::FmDrop) return "Pitch drop";
     if (row.role == Role::FmDropTime) return "Drop time";
     if (row.role == Role::FmMode) return row.data ? "B mode" : "A mode";
@@ -258,7 +262,14 @@ void header (Raster& r, const Plugin& p, const Fields& f)
         rounded (r, b.x + 2, 2, b.w - 4, b.h - 5, on ? teal : tileInk);
         const char* name = t == Tab::Voice && a.kind == kit ? "SLOT" : tabName[int (t)];
         center (r, mid, banks ? 17 : 27, name, on ? white : soft);
-        if (banks) center (r, mid, 37, a.page == firstPage (p) ? "Bank 1 / 2" : "Bank 2 / 2", ice, face15);
+        if (banks)
+        {
+            const bool first = a.page == firstPage (p);
+            const bool three = f.bankAt (t, f.n - 1) == 2;
+            const char* bank = three ? (first ? "Bank 1 / 3" : a.page == dropPage ? "Bank 2 / 3" : "Bank 3 / 3")
+                                     : (first ? "Bank 1 / 2" : "Bank 2 / 2");
+            center (r, mid, 37, bank, ice, face15);
+        }
         if (on) r.box (b.x + 5, b.h - 6, b.w - 10, 3, ice);
     }
 }

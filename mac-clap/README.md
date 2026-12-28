@@ -32,6 +32,11 @@ The 0.2.16 engine adds **Air** to AMP. Turn it up before playing a long V2 note.
 The bass rolls off in the tail and the last portion fades faster. Turn up Width
 and Focus to hear the sides open at the end. Leave Air at zero for older patches.
 
+The development build adds four controls to the FM Tone V2 LFO tile.
+A Offset fine-tunes Ratio A by up to half a ratio step in either direction.
+Chorus mixes in two short delays above the sub bass. CH Rate sets the speed
+and CH Depth sets how far the delays move. Set Chorus to zero to bypass both.
+
 The 0.2.17 engine adds **Pitch Drop** and **Drop Time** below the filter controls for
 FM Tone V2. Try +6.8 octaves and 83 ms on a low key. Each strike starts high
 and falls to the key. Zero depth or zero time disables the effect.
