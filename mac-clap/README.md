@@ -37,6 +37,9 @@ A Offset fine-tunes Ratio A by up to half a ratio step in either direction.
 Chorus mixes in two short delays above the sub bass. CH Rate sets the speed
 and CH Depth sets how far the delays move. Set Chorus to zero to bypass both.
 
+**Moving Bass** and **Moving Bass Lite** use the same settings as their MPC and SP-16 counterparts.
+Try a sustained C at MIDI 48 to hear the second swell. Lite bypasses operator feedback to save CPU.
+
 The 0.2.17 engine adds **Pitch Drop** and **Drop Time** below the filter controls for
 FM Tone V2. Try +6.8 octaves and 83 ms on a low key. Each strike starts high
 and falls to the key. Zero depth or zero time disables the effect.

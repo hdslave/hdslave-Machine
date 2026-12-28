@@ -55,6 +55,31 @@ constexpr PresetValue fmBass[] = {
     { filterFreq, 0.72f }, { filterReso, 0.12f }, { filterEnv, 0.28f }, { filterDecay, sec (0.18f) },
     { ampRelease, sec (0.07f) }, { ampDrive, 0.3f }, { volume, 0.7080f }, // VOLUME -1 dB
 };
+// Preserve the exact V2 knob positions, including times. The pitch fall, B1 phase and chorus set the timing of the second swell.
+constexpr PresetValue movingBass[] = {
+    { dataA, 0.0f }, { dataB, ratioDef (0.25f) }, { dataC, ratioDef (3.0f) }, { dataD, ratioDef (0.25f) }, { dataI, ratioDef (3.0f) },
+    { dataE, 0.501597464f }, { dataF, 0.761246681f }, { dataG, 0.122500561f }, { dataH, 0.0f }, { dataJ, 1.0f },
+    { fmAAttack, 0.578564763f }, { fmADecay, 0.836463332f }, { fmAEnd, 0.42866084f }, { fmALevel, 0.999749064f },
+    { fmBAttack, 0.669575751f }, { fmBDecay, 0.783378422f }, { fmBEnd, 0.606971681f }, { fmBLevel, 0.274670988f },
+    { fmB1Phase, 0.820794821f }, { fmDrop, 0.0296616014f }, { fmDropTime, 0.533469021f }, { fmAOffset, 0.269751042f },
+    { fmChorus, 0.667110145f }, { fmChorusRate, 1.04177046f }, { fmChorusDepth, 1.0650481f },
+    { filterFreq, 0.0258785132f }, { filterReso, 0.613753796f }, { filterEnv, 0.928090036f },
+    { filterAttack, 0.432125568f }, { filterDecay, 0.991844356f },
+    { ampAttack, 0.279804438f }, { ampHold, 0.0f }, { ampDecay, 1.0f }, { ampRelease, 0.794088125f },
+    { ampDrive, 0.996649981f }, { volume, 0.55f },
+};
+constexpr PresetValue movingBassLite[] = {
+    { dataA, 0.0f }, { dataB, ratioDef (0.25f) }, { dataC, ratioDef (3.0f) }, { dataD, ratioDef (0.25f) }, { dataI, ratioDef (3.0f) },
+    { dataE, 0.502291381f }, { dataF, 0.761246681f }, { dataG, 0.0f }, { dataH, 0.0f }, { dataJ, 1.0f },
+    { fmAAttack, 0.577797115f }, { fmADecay, 0.840193868f }, { fmAEnd, 0.419825315f }, { fmALevel, 0.992401123f },
+    { fmBAttack, 0.669663191f }, { fmBDecay, 0.787489891f }, { fmBEnd, 0.59697789f }, { fmBLevel, 0.274911344f },
+    { fmB1Phase, 0.823793411f }, { fmDrop, 0.03118301f }, { fmDropTime, 0.533469021f }, { fmAOffset, 0.270832032f },
+    { fmChorus, 0.580001235f }, { fmChorusRate, 1.05038464f }, { fmChorusDepth, 1.11433387f },
+    { filterFreq, 0.0f }, { filterReso, 0.6094625f }, { filterEnv, 0.951678872f },
+    { filterAttack, 0.428113669f }, { filterDecay, 0.99805218f },
+    { ampAttack, 0.276064843f }, { ampHold, 0.0f }, { ampDecay, 1.0f }, { ampRelease, 0.79396677f },
+    { ampDrive, 1.0f }, { volume, 0.55f },
+};
 constexpr PresetValue fmPad[] = {
     { dataA, 5.0f / 7.0f }, { dataB, ratioDef (1.0f) }, { dataC, ratioDef (2.0f) }, { dataD, ratioDef (1.0f) }, { dataI, ratioDef (1.0f) },
     { dataF, 0.62f }, { dataH, 0.5f },
@@ -279,6 +304,8 @@ inline const Preset presetTable[] = {
     MACHINE_PRESET ("Kit Low Wire Alt", "kit-low-wire", presetValues::kitLowWire),
     MACHINE_PRESET ("Kit Chrome", "kit-chrome", presetValues::kitChrome),
     MACHINE_PRESET ("Kit Ember", "kit-ember", presetValues::kitEmber),
+    MACHINE_PRESET ("Moving Bass", "moving-bass", presetValues::movingBass),
+    MACHINE_PRESET ("Moving Bass Lite", "moving-bass-lite", presetValues::movingBassLite),
 };
 #undef MACHINE_PRESET
 constexpr uint32_t presetCount = sizeof (presetTable) / sizeof (presetTable[0]);

@@ -769,7 +769,7 @@ void fmEngines()
         m.setup ({ { "Machine", 1 } });
         m.setup ({ { "Machine", 0 } });
         CHECK (m.text ("Data J") == "V2");
-        for (const char* key : { "default", "fm-keys", "fm-bell", "fm-bass", "fm-pad", "acid-fm" })
+        for (const char* key : { "default", "fm-keys", "fm-bell", "fm-bass", "fm-pad", "acid-fm", "moving-bass", "moving-bass-lite" })
             CHECK (m.loadPreset (key) && m.text ("Data J") == "V2");
     }
 
@@ -2599,7 +2599,8 @@ void stateAndPresets()
                                  "closed-hat", "open-hat", "cymbal", "cowbell", "fm-tom", "ground-sine", "kit", "terrain-drone",
                                  "terrain-bass", "phase-lead", "phase-acid", "vox-choir", "vox-knock", "marimba", "gong", "pluck-harp",
                                  "pluck-bass", "gendy-insects", "gendy-buzz", "pulsar-rhythm", "pulsar-formant", "drawbar-organ",
-                                 "full-organ", "resonator-kick", "boom-kick", "kit-explorer", "kit-low-wire" };
+                                 "full-organ", "resonator-kick", "boom-kick", "kit-explorer", "kit-low-wire", "kit-chrome", "kit-ember",
+                                 "moving-bass", "moving-bass-lite" };
     for (const char* key : keys)
     {
         Instance m;

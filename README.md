@@ -45,7 +45,7 @@ Every machine runs through a shared voice section — filter with its own envelo
 
 [![All eighteen engines in Machine's touchscreen picker](docs/control-guides/sp16/machines.png)](docs/control-guides/sp16/README.md)
 
-The development build shares the MPC synthesis engine, 163 parameters, state and 39 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 36 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
+The development build shares the MPC synthesis engine, 163 parameters, state and 41 factory presets. It implements [sp16plugins 0.2](https://github.com/hdslave/sp16plugins) with both screen interfaces, 36 six-encoder pages and CLAP gestures. The active screen requests waveform and meter updates at about 25 Hz while sound plays, plus updates on notes and edits. The plug-in has been checked under Cortex-A9 QEMU. Real-time performance and touch response on a physical SP-16 are unverified.
 
 On the SP-16, pitched notes with distinct CLAP IDs or channels can overlap at the same pitch. A matching off or choke targets just that note. A full wildcard release on Stop or a scene change lets pedal-held notes decay. CLAP accepts a zero-velocity strike. MIDI velocity zero still means note-off. Drum and KIT retriggers keep their original rules.
 
@@ -198,7 +198,7 @@ Check the pitch and balance of saved sounds, especially with MIX turned toward Y
 
 **Changes in 0.2.9.** FM TONE V2 brings the upper harmonics in later on a swell and lets them fall away
 sooner on a decay. DETUNE moves more slowly at low settings. FDBK adds more edge near the middle.
-Saved V2 patches and the six FM presets use this response with their existing controls. V1 keeps its sound.
+Saved V2 patches and the original six FM presets use this response with their existing controls. V1 keeps its sound.
 
 **Changes in 0.2.8.** Resetting a Data control uses the current machine or KIT slot. ORGAN hides PERC on V1.
 Turning LENGTH to INF on VOWEL or PULSAR holds the current decay level. PLUCK lets its body ring out, and
@@ -606,7 +606,12 @@ Default, FM Keys, FM Bell, FM Bass, FM Pad, Acid FM, Kick, Long Kick, Snare, Cla
 Cowbell, FM Tom, Ground Sine, Kit, Terrain Drone, Terrain Bass, Phase Lead, Phase Acid, Vox Choir, Vox Knock, Marimba,
 Gong, Pluck Harp, Pluck Bass, Gendy Insects, Gendy Buzz, Pulsar Rhythm, Pulsar Formant, Drawbar Organ, Full Organ,
 Resonator Kick, Boom Kick, Kit Explorer (RESO KICK, the new machines and the drums in one kit), Kit Low Wire Alt,
-Kit Chrome, Kit Ember.
+Kit Chrome, Kit Ember, Moving Bass, Moving Bass Lite.
+
+**Moving Bass** and **Moving Bass Lite** use FM TONE V2 on algorithm 1. Hold MIDI note 48 for a beat
+or two to hear the dip and second swell over the bass. Moving Bass uses a little feedback on A.
+Lite shapes the upper harmonics with HARM and leaves the feedback loop off to save CPU.
+Both use a short pitch fall and chorus. They share the same controls as other FM TONE patches.
 
 **Kit Chrome** has every slot on MD: a short hard kick, a cracking snare, a clap on the grid, closed and open hats, a cymbal, a
 bell and an FM tom. **Kit Ember** has every slot on AR: a long round kick, a driven snare, a looser clap in a room, and the same
@@ -649,7 +654,7 @@ tools/bench.sh      # instructions a 128-frame block takes, per patch (callgrind
 
 **`tests/host.cpp`** loads the plug-in as a host does and checks:
 - parameters, their ids and text;
-- state and the 39 presets;
+- state and the 41 presets;
 - FM TONE's pitch, ratios, bend, sustain and release, velocity, FM ENV trigger and gate modes, the eight algorithms and polyphony;
 - FM TONE's V2: HARM's and FDBK's partials, what folds back on a bright high note, no offset from detuned operators,
   and the same output at any block size in every algorithm; projects from before it opening on V1, unchanged;
