@@ -1,6 +1,6 @@
 # Machine SP-16 performance
 
-See [0.2.16](#fm-tone-v2-air-and-release-peaks-0216), [0.2.15](#fm-tone-v2-release-and-width-0215) and [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
+See [0.2.17](#fm-tone-v2-pitch-drop-0217), [0.2.16](#fm-tone-v2-air-and-release-peaks-0216), [0.2.15](#fm-tone-v2-release-and-width-0215) and [0.2.14](#fm-tone-v2-motion-0214) for FM TONE and [0.2.8](#voice-fixes-and-fm-routing-028) for the earlier voice changes.
 
 ## Earlier 0.2.1 builds
 
@@ -490,3 +490,25 @@ All 186 reference hashes on each target stayed fixed. The optimized version matc
 On the eight-note 2.51 s gate, changing the fit and the engine together reduces the release peak by 4.88%. The optimization alone reduces it by 3.53% against the same patch with the new sound and the previous inner loops. In the last window the new fit costs 0.57% more at peak and 1.37% more on average. At fixed settings with all four controls, the release peak falls 3.01% while the mean rises 0.54%.
 
 The data cache and instruction cache move in different directions. With all four controls the modeled instruction-cache misses rise from 45 to 215 per call on average. With a volume change on every sample the worst callback still exceeds one million instructions. A smaller loop reduced instruction misses but raised the peak on the moving-mix release and increased the held chord cost by another 2%. This build keeps the faster release path. Check repeated chords, rapid automation and the end of the fade on hardware before relying on these savings.
+
+## FM TONE V2 pitch drop (0.2.17)
+
+Compared 0.2.16-sp16.1 (`724421b`, SHA-256 `dfd0ab6ea978aea98f83d4c396e85556555e085897b8eb6dec96597fc7647b24`) with 0.2.17-sp16.1 (SHA-256 `f93288208d7a672d45ce5441187633810d7f6fbb1fbffc8cb2dce7ffd60a5d8c`). The test plays one full-velocity MIDI 48 kick on FM Tone V2 algorithm 7 with both operator groups triggered, a fixed mix, no width and a 460 ms gate. On the second build the earlier fit keeps Pitch Drop at zero. The new fit adds a 6.84-octave drop over 83.3 ms and changes the other sound settings as well.
+
+Each row measures 145 consecutive 64-frame plug-in callbacks at 44.1 kHz under Cortex-A9 QEMU. The attack window starts at note-on. The key-up window begins 80 blocks before note-off, which lands at frame 62. The body starts 145 blocks after note-on. Mean and peak count instructions per callback. Worst four is the highest four-block moving average. D and I are peak modeled L1 data and instruction misses across both layouts. The instruction traces matched across the layouts. These numbers do not establish real-time CPU usage on the unit.
+
+| Window | Build and settings | Mean | Peak | Worst four | D | I |
+|---|---|---:|---:|---:|---:|---:|
+| Attack | 0.2.16, earlier fit | 13,372.4 | 21,690 | 15,646.5 | 699 | 724 |
+| Attack | 0.2.17, earlier fit | 13,242.1 | 21,623 | 15,543.5 | 708 | 738 |
+| Attack | 0.2.17, new fit | 13,683.2 | 26,984 | 17,808.5 | 721 | 824 |
+| Key-up | 0.2.16, earlier fit | 13,144.5 | 16,255 | 13,914.2 | 272 | 399 |
+| Key-up | 0.2.17, earlier fit | 13,013.3 | 16,102 | 13,777.8 | 272 | 406 |
+| Key-up | 0.2.17, new fit | 13,013.3 | 16,102 | 13,777.8 | 256 | 406 |
+| Body | 0.2.16, earlier fit | 13,114.0 | 13,114 | 13,114.0 | 251 | 399 |
+| Body | 0.2.17, earlier fit | 12,983.0 | 12,983 | 12,983.0 | 252 | 406 |
+| Body | 0.2.17, new fit | 12,983.0 | 12,983 | 12,983.0 | 256 | 406 |
+
+The renderer skips the source search for unmodulated operators. On ARMv7 it reuses each pair of tap gains across both oversamples while the envelopes change at a fixed mix. With identical settings, key-up peak fell 0.94% and the busiest four-block mean fell 0.98%. Instruction cache pressure increased at release. The fitted attack costs 24.4% more at peak. Pitch changes trigger retuning and the high-note modulation limit check for the duration of the drop. The code returns to the existing tuning cache at the end of the fall.
+
+All 186 earlier fingerprints per target were unchanged. The previous kick, a gated bass and a long stereo release rendered identically on both ARMv7 builds. The new kick matched across 37- and 64-frame blocks at 44.1 and 48 kHz, including separate retrigger and untrimmed release checks at 48 kHz. Physical attack and release timing, repeated hits, dense arrangements and listening still need a unit check.

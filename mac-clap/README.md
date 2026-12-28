@@ -31,6 +31,11 @@ last notes fade. Both controls start at zero.
 The 0.2.16 engine adds **Air** to AMP. Turn it up before playing a long V2 note.
 The bass rolls off in the tail and the last portion fades faster. Turn up Width
 and Focus to hear the sides open at the end. Leave Air at zero for older patches.
+
+The 0.2.17 engine adds **Pitch Drop** and **Drop Time** below the filter controls for
+FM Tone V2. Try +6.8 octaves and 83 ms on a low key. Each strike starts high
+and falls to the key. Zero depth or zero time disables the effect.
+
 Double-clicking a Data control now resets it
 for the current machine or KIT slot. ENGINE changes take effect at the next note. Projects from before the engine
 switch load on V1. The desktop version number stays at 0.1.6 for this development build.

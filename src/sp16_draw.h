@@ -52,6 +52,8 @@ const char* controlName (int voice, const Row& row)
     if (row.role == Role::FmAir) return "Air";
     if (row.role == Role::FmFocus) return "Focus";
     if (row.role == Role::FmTime) return "Sweep time";
+    if (row.role == Role::FmDrop) return "Pitch drop";
+    if (row.role == Role::FmDropTime) return "Drop time";
     if (row.role == Role::FmMode) return row.data ? "B mode" : "A mode";
     if (row.role == Role::Data)
         if (auto name = dataName (voice, row.data)) return name;

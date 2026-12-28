@@ -501,6 +501,13 @@ void fillModel (Plugin& p)
     addShared (p, ui::Group::Filter, ui::Role::FilterEnv, filterEnv, kind);
     addShared (p, ui::Group::Filter, ui::Role::FilterAttack, filterAttack, kind);
     addShared (p, ui::Group::Filter, ui::Role::FilterDecay, filterDecay, kind);
+    // Desktop tiles show eight rows. Keep the pitch envelope together
+    // below the six filter controls, leaving all eight LFO rows visible.
+    if (kind == fmTone)
+    {
+        addShared (p, ui::Group::Filter, ui::Role::FmDrop, fmDrop, kind);
+        addShared (p, ui::Group::Filter, ui::Role::FmDropTime, fmDropTime, kind);
+    }
     addShared (p, ui::Group::Amp, ui::Role::AmpAttack, ampAttack, kind);
     addShared (p, ui::Group::Amp, ui::Role::AmpHold, ampHold, kind);
     addShared (p, ui::Group::Amp, ui::Role::AmpDecay, ampDecay, kind);

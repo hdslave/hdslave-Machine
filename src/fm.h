@@ -456,6 +456,23 @@ struct State
     // Per voice. Velocity and sample rate stay fixed until the next strike.
     float tuning[12] {}, bound[2] {};
     bool unrestricted = false;
+    // A per-strike pitch fall. Sample its fourth-power curve in octaves
+    // at the center of each control interval, including a partial first
+    // interval. Host splits never advance it. At rest use the exact key.
+    float drop = 0.0f, dropStep = 0.0f;
+    uint32_t dropAge = 0;
+    float fallingPitch (float hz, uint32_t frames)
+    {
+        const float left = 1.0f - ((float) dropAge + 0.5f * (float) frames) * dropStep;
+        if (left <= 0.0f)
+        {
+            drop = 0.0f;
+            return hz;
+        }
+        dropAge += frames;
+        const float square = left * left;
+        return hz * dsp::exp2Fast (drop * square * square);
+    }
     // A single triangle per strike. It starts and ends at the patch MIX,
     // leaving the regular LFO free to move another control.
     float sweep = 0.0f, step = 0.0f, depthMix = 0.0f;
@@ -935,13 +952,19 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         Source by[3];
         int sources = 0;
         Depths depths = exact ? exactly : steady;
-        for (int k = A; k <= B2; ++k)
-            if ((route.mods[op] & s.active) >> k & 1)
-            {
-                const Ramp& d = s.depth[k - 1];
-                by[sources++] = { wave[k], depth[k - 1], all (d.from), all ((d.to - d.from) * (0.5f / (float) most)) };
-                if (! exact && ! d.steady()) depths = ramped;
-            }
+        // Follow only connected sources. Keep operator order for the
+        // two-input routes, including on a short block after key-up.
+        const unsigned mask = route.mods[op] & s.active;
+        if (mask)
+        {
+            for (int k = A; k <= B2; ++k)
+                if (mask >> k & 1)
+                {
+                    const Ramp& d = s.depth[k - 1];
+                    by[sources++] = { wave[k], depth[k - 1], all (d.from), all ((d.to - d.from) * (0.5f / (float) most)) };
+                    if (! exact && ! d.steady()) depths = ramped;
+                }
+        }
         float* const o = wave[op];
         const float* table = op == C ? set.carrier : op == B2 ? nullptr : set.modulator;
         const bool loops = op == route.feedback && set.feedback > 0.0f;
@@ -999,6 +1022,19 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
 #endif
     const bool allTaps = shape.paired && heard == (bit (C) | bit (A) | bit (B1) | bit (B2));
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // The gain of each tap is shared by both oversamples, including
+    // a fixed MIX with moving operator levels. Avoid doubling the ramps.
+    auto mixPairs = [&] (uint32_t i, F c, F a, F b) {
+        const auto carrier = vld2q_f32 (wave[C] + i), left = vld2q_f32 (wave[A] + i);
+        const auto b1 = vld2q_f32 (wave[B1] + i), b2 = vld2q_f32 (wave[B2] + i);
+        float32x4x2_t pair;
+        for (int j = 0; j < 2; ++j)
+        {
+            const F ca = mulAdd (mul (carrier.val[j], c), left.val[j], a);
+            pair.val[j] = mulAdd (ca, add (b1.val[j], b2.val[j]), b);
+        }
+        vst2q_f32 (sum + i, pair);
+    };
     if (allTaps && ! s.mix[0].steady() && ! s.mix[1].steady())
     {
         // Moving MIX on ARMv7. Combine the three gains in one pass, retaining
@@ -1025,15 +1061,7 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
                 a = mul (a, load (level[0] + i / 2));
                 b = mul (b, load (level[1] + i / 2));
             }
-            const auto carrier = vld2q_f32 (wave[C] + i), left = vld2q_f32 (wave[A] + i);
-            const auto b1 = vld2q_f32 (wave[B1] + i), b2 = vld2q_f32 (wave[B2] + i);
-            float32x4x2_t pair;
-            for (int j = 0; j < 2; ++j)
-            {
-                const F ca = mulAdd (mul (carrier.val[j], c), left.val[j], a);
-                pair.val[j] = mulAdd (ca, add (b1.val[j], b2.val[j]), b);
-            }
-            vst2q_f32 (sum + i, pair);
+            mixPairs (i, c, a, b);
             t = add (t, four);
         }
     }
@@ -1072,11 +1100,16 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             F t = first;
             for (uint32_t i = 0; i < count; i += 8)
             {
+                const F l = mulAdd (all (ga.from), da, t), r = mulAdd (all (gb.from), db, t);
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+                mixPairs (i, x, l, r);
+#else
                 F l0, l1, r0, r1;
-                duplicate (mulAdd (all (ga.from), da, t), l0, l1);
-                duplicate (mulAdd (all (gb.from), db, t), r0, r1);
+                duplicate (l, l0, l1);
+                duplicate (r, r0, r1);
                 combine (i, l0, r0);
                 combine (i + 4, l1, r1);
+#endif
                 t = add (t, four);
             }
         }

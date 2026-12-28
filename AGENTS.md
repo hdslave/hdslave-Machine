@@ -57,7 +57,7 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
   - Machine knobs are the fixed slots Data A-K, whose text changes per machine, because hosts don't re-read parameter names.
 - A machine change resets Data to that machine's defaults, through output param events.
 - **The pads.** `src/machine.cpp` embeds Melodee's drum-map JSON (`padMapJson`, kept by `padsJson()`), so hdslaveOS plays the track's pads as keys 36-51 and − / + move the bank. Every incoming key goes through `playKey()` in `src/params.h` before the engine uses it, note-offs, chokes and CC 84 included. Only KIT maps keys (slot = ((key-36) mod 16) mod 8, every bank the same hit); every other machine plays each key exactly as 0.1.7 did, because a key that already sounded must never change. Keep the map's notes at 36-51.
-- **157 parameters** (36 shared + 8 KIT slots of 14 + 2 FM modes + 7 FM motion controls). Append real controls only. Never pad the table to fill hdslaveOS Edit rows.
+- **159 parameters** (36 shared + 8 KIT slots of 14 + 2 FM modes + 9 FM motion controls). Append real controls only. Never pad the table to fill hdslaveOS Edit rows.
 
 ## Release packaging
 

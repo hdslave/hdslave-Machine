@@ -456,19 +456,22 @@ void parameters()
 {
     Instance m;
     const uint32_t count = m.params->count (m.plugin);
-    CHECK (count == 157);
+    CHECK (count == 159);
     std::set<clap_id> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
         clap_param_info info {};
         CHECK (m.params->get_info (m.plugin, i, &info));
         CHECK (seen.insert (info.id).second);
-        if (i >= 148) CHECK (info.id == 228 + (i - 148) && info.default_value == (i == 153 ? 0.75 : 0.0) && info.max_value == 1);
+        if (i >= 148) CHECK (info.id == 228 + (i - 148) && (i == 158 || info.default_value == (i == 153 ? 0.75 : 0.0)) && info.max_value == 1);
         CHECK (info.default_value >= info.min_value && info.default_value <= info.max_value);
         CHECK ((info.flags & CLAP_PARAM_IS_AUTOMATABLE) != 0);
         double v = 0.0;
         CHECK (m.params->get_value (m.plugin, info.id, &v) && v == info.default_value);
     }
+    CHECK (m.id ("FM Pitch Drop") == 237 && m.id ("FM Drop Time") == 238);
+    CHECK (m.value ("FM Pitch Drop") == 0. && m.text ("FM Pitch Drop", 1.) == "+7.0oc");
+    CHECK (std::fabs (m.value ("FM Drop Time") - std::log (161.) / std::log (20000.)) < 1e-6);
     CHECK (m.id ("FM Air") == 236 && m.value ("FM Air") == 0.);
     CHECK (m.id ("FM Release Mix") == 234 && m.id ("FM Focus") == 235);
     CHECK (m.id ("FM A Mode") == 228 && m.id ("FM B Mode") == 229);
@@ -1023,18 +1026,52 @@ void fmEngines()
         CHECK (l == airy && l2 == airy);
         Instance saved, back;
         saved.setup (motion);
-        saved.setup ({{"FM Width", .33}, {"FM Focus", .98}, {"FM Release Mix", -.42}, {"FM Air", .64}});
+        saved.setup ({{"FM Width", .33}, {"FM Focus", .98}, {"FM Release Mix", -.42}, {"FM Air", .64}, {"FM Pitch Drop", .72}, {"FM Drop Time", .61}});
         const auto state = savedState (saved);
         loadState (back, state);
         CHECK (back.value ("FM Width") > .32 && back.value ("FM B1 Phase") > .35 && back.value ("FM Mix Sweep") < -.68);
         CHECK (back.value ("FM Release Mix") < -.41 && back.value ("FM Focus") > .97);
         CHECK (back.value ("FM Air") > .63);
+        CHECK (back.value ("FM Pitch Drop") > .71 && back.value ("FM Drop Time") > .60);
+        loadState (back, stateWithout (state, {237, 238}));
+        CHECK (back.value ("FM Pitch Drop") == 0. && back.value ("FM Air") > .63);
         loadState (back, stateWithout (state, {236}));
         CHECK (back.value ("FM Air") == 0. && back.value ("FM Focus") > .97);
         loadState (back, stateWithout (state, {234, 235, 236}));
         CHECK (back.value ("FM Width") > .32 && back.value ("FM Release Mix") == 0 && back.value ("FM Focus") == 0);
         loadState (back, stateWithout (state, {230, 231, 232, 233, 234, 235, 236}));
         CHECK (back.value ("FM Width") == 0 && back.value ("FM Mix Sweep") == 0 && back.value ("FM B1 Phase") == 0);
+    }
+    // A fresh V2 pitch envelope starts on each note, including one
+    // starting between control ticks. Return to the key after the fall.
+    for (int rate : {44100, 48000})
+    {
+        std::vector<float> expected;
+        for (unsigned block : {1u, 37u, 64u, 257u})
+        {
+            Instance drop (rate);
+            drop.setup (pureSine);
+            drop.setup ({{"FM Pitch Drop", .5}, {"FM Drop Time", .52}});
+            drop.render (.23, {{11, At::on, 69}, {513, At::param, 0, 0., "FM Pitch Drop"}}, l, r, block);
+            CHECK (l == r && finite (l));
+            CHECK (frequency (l, 100, 480, rate) > 1400.);
+            CHECK (std::fabs (frequency (l, 5000, 9500, rate) - 440.) < 2.);
+            if (block == 1) expected = l;
+            else CHECK (expected == l);
+        }
+        for (bool first : {false, true})
+        {
+            Instance flat (rate), bypass (rate);
+            for (auto* x : {&flat, &bypass})
+            {
+                x->setup (pureSine);
+                x->setup ({{"Data J", first ? 0. : 1.}});
+            }
+            bypass.setup ({{"FM Pitch Drop", 1.}, {"FM Drop Time", first ? .52 : 0.}});
+            flat.render (.18, {{7, At::on, 69}}, l, r);
+            bypass.render (.18, {{7, At::on, 69}}, l2, r2);
+            CHECK (l == l2 && r == r2);
+        }
     }
     // Full-velocity FM Bell, including the closely spaced high notes with the largest peaks.
     for (int rate : { 44100, 48000 })

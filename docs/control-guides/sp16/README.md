@@ -1,6 +1,6 @@
 # Machine for SP-16
 
-**0.2.16-sp16.1** · 18 engines · 39 presets · 8 kit slots
+**0.2.17-sp16.1** · 18 engines · 39 presets · 8 kit slots
 
 ## Play your first sound
 
@@ -60,6 +60,12 @@ Check saved V2 sounds that use 7. For a brighter decay, raise **A End** a little
 In FM Tone V2, tap the selected **VOICE** tab to switch to bank 2. Knob 5 sets **B1 Phase**, the starting point of B1 within one cycle. Knob 6 sets **Width** for the stereo output. For the clearest change, play a sustained note in algorithm 7 with A and B1 tuned together. Move Mix until you hear part of the tone drop out, then change B1 Phase and strike the note again.
 
 On **LFO**, knob 5 sets **Mix sweep** and knob 6 sets **Sweep time**. Each note makes one triangle sweep and returns to the selected Mix. Positive sweeps head toward Y first and negative ones toward X. The usual LFO can still move another control. Phase, sweep and time apply to new notes. Width changes as you play. These four assignments replace the extra Machine, Volume and Cutoff shortcuts on those two encoder pages.
+
+In 0.2.17 tap **LFO** again in FM Tone to open bank 2. For a kick, choose V2, set **Pitch drop** to +6.8 octaves and **Drop time** to 83 ms, then strike a low note. Bring Pitch drop back to zero and strike again to hear the body alone. Both controls take effect on the next note. The LFO stays available.
+
+| Knob 1 | Knob 2 | Knob 3 | Knob 4 | Knob 5 | Knob 6 |
+| --- | --- | --- | --- | --- | --- |
+| Pitch drop | Drop time | Mix sweep | Sweep time | Speed | Depth |
 
 On **FM ENV**, knob 6 replaces the duplicate Mix shortcuts in 0.2.15. Bank 1 sets **Rel Mix** and bank 2 sets **Focus**. Both start at zero. For a brighter tail on algorithm 7, raise A End, set Mix near X, set Rel Mix to +40 and play a note with a long amp release. Listen for more of the B pair after you lift the key. Negative values pull toward X. Strike again after changing Rel Mix. With Width up, turn Focus while playing to center the bass and bring the stereo image inward as the last note fades.
 

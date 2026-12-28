@@ -83,6 +83,11 @@ int main (int argc, char** argv)
         assert (remote->get (p, i, &bank) && bank.page_id == i);
         for (int k = 0; k < 6; ++k) assert (paramIndex (bank.param_ids[k]) >= 0), ids.insert (bank.param_ids[k]);
         if (i == 1) assert (bank.param_ids[4] == ParamId::fmB1Phase && bank.param_ids[5] == ParamId::fmWidth);
+        if (i == 34)
+        {
+            const uint32_t pitch[] = { ParamId::fmDrop, ParamId::fmDropTime, ParamId::fmMixSweep, ParamId::fmSweepTime, ParamId::lfoSpeed, ParamId::lfoDepth };
+            assert (std::equal (std::begin (pitch), std::end (pitch), bank.param_ids));
+        }
         if (i == 33)
         {
             const uint32_t tail[] = { ParamId::fmAir, ParamId::fmReleaseMix, ParamId::fmWidth, ParamId::fmFocus, ParamId::ampRelease, ParamId::volume };
@@ -96,7 +101,7 @@ int main (int argc, char** argv)
         }
         assert (bank.param_ids[6] == CLAP_INVALID_ID && bank.param_ids[7] == CLAP_INVALID_ID);
     }
-    assert (ids.size() == 157 && !remote->get (p, remote->count (p), &bank));
+    assert (ids.size() == 159 && !remote->get (p, remote->count (p), &bank));
     const clap_output_events out {nullptr, accept};
     const clap_input_events empty {nullptr, [] (const clap_input_events*) { return 0u; },
                                     [] (const clap_input_events*, uint32_t) -> const clap_event_header* { return nullptr; }};
@@ -330,6 +335,12 @@ int main (int argc, char** argv)
     assert (page == 33);
     tap (725, 20);
     frame ("lfo");
+    assert (page == 6);
+    tap (725, 20);
+    assert (page == 34);
+    frame ("fm-pitch");
+    tap (725, 20);
+    assert (page == 6);
     tap (460, 170);
     frame ("waves");
     tap (715, 25);
@@ -552,5 +563,5 @@ int main (int argc, char** argv)
     p->destroy (p);
     entry->deinit();
     dlclose (lib);
-    std::puts ("PASS: 18 engines, 157 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
+    std::puts ("PASS: 18 engines, 159 controls, KIT automation, pad names, both axes held, drifting taps, mixer, encoder reopen, rejected gestures, interrupted loads, scope reset and partial redraws.");
 }

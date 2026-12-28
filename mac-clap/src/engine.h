@@ -568,6 +568,13 @@ private:
             auto& fmVoice = fmStates[&voice - voices];
             fmVoice.releaseMix = v[ParamId::fmReleaseMix];
             fmVoice.air = v[ParamId::fmAir];
+            fmVoice.drop = v[ParamId::fmDrop] * envelopeOctaves;
+            if (fmVoice.drop > 0.0f)
+            {
+                const float seconds = timeSeconds (v[ParamId::fmDropTime]);
+                if (seconds > 0.0f) fmVoice.dropStep = invRate / seconds;
+                else fmVoice.drop = 0.0f;
+            }
             fmVoice.depthMix = v[ParamId::fmMixSweep];
             if (fmVoice.depthMix != 0.0f)
                 fmVoice.step = invRate / std::max (0.005f, timeSeconds (v[ParamId::fmSweepTime]));
@@ -675,7 +682,7 @@ private:
             sharedDirty = false;
             cutoffBase = std::log2 (filterHz (v[filterFreq]));
             reso = v[filterReso];
-            envOct = v[filterEnv] * filterEnvOctaves;
+            envOct = v[filterEnv] * envelopeOctaves;
             filterKind = (uint8_t) v[filterType];
             const float fa = timeSeconds (v[filterAttack]);
             filterAttackStep = fa > 0.0f ? 1.0f / (fa * rate) : 1.0f;
@@ -965,7 +972,8 @@ private:
                 mixX = mixFor < 1.0f ? std::cos (mixFor * 0.5f * dsp::pi) * fm::outLevel : 0.0f; // none at the end, not nearly
                 mixY = std::sin (mixFor * 0.5f * dsp::pi) * fm::outLevel;
             }
-            const float hz = voice.noteHz * pitchRatio;
+            float hz = voice.noteHz * pitchRatio;
+            if (state.drop > 0.0f) hz = state.fallingPitch (hz, sub - at);
             const float key[] { hz, p.v[1], p.v[2], p.v[3], p.v[8], p.knob[5], p.v[4], feedTurns, p.v[0],
                                 fmLevels[0], fmLevels[1], fmLevels[2] };
             const float a = voice.fmStage[0] == 0 ? 1.0f : voice.e[0], b = voice.fmStage[1] == 0 ? 1.0f : voice.e[1];

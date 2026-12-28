@@ -10,7 +10,7 @@ using ui::draw::Raster;
 using ui::draw::Ink;
 constexpr auto none = CLAP_INVALID_ID;
 constexpr int kitPages = 7, mixPages = kitPages + 2 * kitSlots;
-constexpr uint32_t kickPages = mixPages + kitSlots, tailPage = kickPages + 2, pages = tailPage + 1;
+constexpr uint32_t kickPages = mixPages + kitSlots, tailPage = kickPages + 2, dropPage = tailPage + 1, pages = dropPage + 1;
 constexpr uint32_t tailControls[] = { ParamId::fmAir, ParamId::fmReleaseMix, ParamId::fmWidth, ParamId::fmFocus, ParamId::ampRelease, ParamId::volume };
 constexpr const char* tabName[] = {"VOICE", "FM ENV", "MIX", "FILTER", "AMP", "LFO"};
 
@@ -24,7 +24,7 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
     page->page_id = n;
     auto& ids = page->param_ids;
     std::fill (std::begin (ids), std::end (ids), none);
-    std::snprintf (page->section_name, sizeof (page->section_name), "%s", n < kitPages || n == tailPage ? "Machine" : "Kit");
+    std::snprintf (page->section_name, sizeof (page->section_name), "%s", n < kitPages || n >= tailPage ? "Machine" : "Kit");
     if (n < kitPages)
     {
         constexpr const char* names[] = {"Voice A-F", "Voice G-J", "FM Env A", "FM Env B", "Filter", "Amp", "LFO"};
@@ -53,6 +53,11 @@ bool pageInfo (const clap_plugin*, uint32_t n, clap_remote_controls_page* page)
         std::snprintf (page->page_name, sizeof (page->page_name), "Slot %u %s", slot + 1, bank ? "G-J" : "A-F");
         for (unsigned i = 0; i < (bank ? 4u : 6u); ++i) ids[i] = kitDataId (slot, bank * 6 + i);
         if (bank) ids[4] = kitId (slot, kitLevel), ids[5] = kitId (slot, kitPan);
+    }
+    else if (n == dropPage)
+    {
+        std::snprintf (page->page_name, sizeof (page->page_name), "FM Pitch");
+        ids[0] = fmDrop, ids[1] = fmDropTime, ids[2] = fmMixSweep, ids[3] = fmSweepTime, ids[4] = lfoSpeed, ids[5] = lfoDepth;
     }
     else if (n == tailPage)
     {
@@ -96,7 +101,9 @@ uint32_t firstPage (const Plugin& p)
 // Keep the Kit and Kick page IDs fixed. FM Tail follows them.
 uint32_t bankPage (const Plugin& p, bool second)
 {
-    return second && p.panel.tab == Tab::Amp ? tailPage : firstPage (p) + second;
+    if (second && p.panel.tab == Tab::Amp) return tailPage;
+    if (second && p.panel.tab == Tab::Lfo) return dropPage;
+    return firstPage (p) + second;
 }
 
 void suggest (Plugin& p, uint32_t page, bool force = false)
@@ -568,6 +575,13 @@ uint32_t render (const void* plugin, const sixteen_screen_surface_t* surface, bo
                 int knob = a.page == bankPage (p, bank) ? f.knobAt (a.tab, i) : -1;
                 if (a.page == tailPage && row.id == ParamId::ampRelease) knob = 4;
                 if (a.page == tailPage && row.id == ParamId::volume) knob = 5;
+                if (a.page == dropPage)
+                {
+                    if (row.id == ParamId::fmMixSweep) knob = 2;
+                    if (row.id == ParamId::fmSweepTime) knob = 3;
+                    if (row.id == ParamId::lfoSpeed) knob = 4;
+                    if (row.id == ParamId::lfoDepth) knob = 5;
+                }
                 drawField (r, b, row, p, knob);
                 mark (b);
                 diagram = true;

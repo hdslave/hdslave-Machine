@@ -16,9 +16,9 @@
 
 #ifndef MACHINE_VERSION
 #if MACHINE_SP16
-#define MACHINE_VERSION "0.2.16-sp16.1"
+#define MACHINE_VERSION "0.2.17-sp16.1"
 #else
-#define MACHINE_VERSION "0.2.16"
+#define MACHINE_VERSION "0.2.17"
 #endif
 #endif
 
@@ -351,6 +351,7 @@ enum : uint32_t
     fmAMode = kitEnd, fmBMode, // 228, 229, appended after all KIT fields
     fmB1Phase, fmWidth, fmMixSweep, fmSweepTime, // 230-233
     fmReleaseMix, fmFocus, fmAir, // 234-236
+    fmDrop, fmDropTime, // 237, 238
     end,
 };
 }
@@ -395,7 +396,7 @@ struct Param
 // Filter cutoff: 20 Hz to about 20 kHz, exponential.
 inline float filterHz (float x) { return 20.0f * std::exp2 (x * 10.0f); }
 inline float filterKnob (float hz) { return std::log2 (hz / 20.0f) / 10.0f; }
-constexpr float filterEnvOctaves = 7.0f; // ENV at +-100 %
+constexpr float envelopeOctaves = 7.0f; // Full-scale filter envelope and pitch drop
 // LFO speed: 0.05 Hz to about 30 Hz.
 inline float lfoHz (float x) { return 0.05f * std::exp2 (x * 9.25f); }
 // VOLUME: the gain, 1 at its default (three quarters), +5 dB at the top.
@@ -486,6 +487,8 @@ struct ParamTable
         add (fmReleaseMix, "FM Release Mix", "REL MIX", "FM Env", -1, 1, 0, ParamKind::continuous, Text::signedUnit);
         add (fmFocus, "FM Focus", "FOCUS", "FM Env", 0, 1, 0, ParamKind::continuous, Text::unit);
         add (fmAir, "FM Air", "AIR", "Amp", 0, 1, 0, ParamKind::continuous, Text::unit);
+        add (fmDrop, "FM Pitch Drop", "PIT DROP", "LFO", 0, 1, 0, ParamKind::continuous, Text::octavesEnv);
+        add (fmDropTime, "FM Drop Time", "DROP TIME", "LFO", 0, 1, timeKnob (0.08f), ParamKind::continuous, Text::time);
     }
 };
 inline const ParamTable params {};
@@ -612,7 +615,7 @@ inline void formatParam (const Param& p, float v, uint8_t machineKind, uint8_t s
             else formatTime (timeSeconds (v), text, size);
             break;
         case Text::choice: std::snprintf (text, size, "%s", p.choices[(int) v]); break;
-        case Text::octavesEnv: std::snprintf (text, size, "%+.1foc", v * filterEnvOctaves); break;
+        case Text::octavesEnv: std::snprintf (text, size, "%+.1foc", v * envelopeOctaves); break;
         case Text::lfoHz:
         {
             const float hz = lfoHz (v);
@@ -720,7 +723,7 @@ inline bool parseParam (const Param& p, const char* text, float& v)
         case Text::time:
         case Text::timeInf: v = timeKnob ((float) ((end[0] == 'm' && end[1] == 's') ? x / 1000.0 : x)); break;
         case Text::freq: v = filterKnob ((float) ((*end == 'k' || *end == 'K') ? x * 1000.0 : x)); break;
-        case Text::octavesEnv: v = (float) (x / filterEnvOctaves); break;
+        case Text::octavesEnv: v = (float) (x / envelopeOctaves); break;
         case Text::lfoHz: v = x > 0.0 ? std::log2 ((float) x / 0.05f) / 9.25f : 0.0f; break;
         case Text::volume: v = 0.75f * std::pow (10.0f, (float) x / 40.0f); break; // dB: the gain is (v / 0.75)^2
         default: v = (float) x; break; // the machine's and choices' numbers
