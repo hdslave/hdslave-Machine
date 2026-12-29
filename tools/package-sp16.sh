@@ -41,7 +41,7 @@ EOF
 grep -v '^The plug-in, desktop host and demo use Melodee' THIRD_PARTY.md | sed -E -e 's|third_party/clap/LICENSE|licenses/MIT-CLAP.txt|g' \
        -e 's|Original files and full licences accompany|Full licences accompany|' \
        -e 's|\(assets/fonts/([a-z]+)\)|(licenses/OFL-\1.txt)|g' > "$stage/docs/THIRD_PARTY.md"
-cp licenses/MIT-freesp16-sdk.txt "$stage/docs/licenses/"
+cp licenses/MIT-freesp16-sdk.txt licenses/GPL-3.0.txt licenses/GCC-runtime-exception.txt "$stage/docs/licenses/"
 cp third_party/clap/LICENSE "$stage/docs/licenses/MIT-CLAP.txt"
 for font in audiowide departure michroma barlow; do
     cp "assets/fonts/$font/OFL.txt" "$stage/docs/licenses/OFL-$font.txt"

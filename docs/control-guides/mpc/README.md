@@ -64,16 +64,18 @@ Check levels on saved V2 patches that use 7. **FM Bell** now loads with **VOLUME
 
 In FM Tone V2 scroll past Engine to **B1 Phase** and **Width**. B1 Phase sets where B1 starts its cycle at each strike. Width spreads the upper frequencies in stereo. The LFO rows **Mix Sweep** and **Sweep Time** move Mix once per note without taking over the regular LFO. Try a negative sweep with a one-second cycle on algorithm 7. Listen for the two paths to cancel and reinforce each other as the balance changes. Re-strike after changing the phase or sweep.
 
-**FM Tone V2 motion in development**
+**FM Tone V2 motion in 0.2.18**
 
-Scroll past Focus in the LFO rows. **A Offset** adds up to ±0.5 to Ratio A
+Try **Moving Bass** and hold MIDI note 48 to hear a dip followed by a second swell. **Moving Bass Lite** uses the same algorithm with operator A feedback off to save CPU.
+
+In **LFO**, scroll past **Drop Time**. **A Offset** adds up to ±0.5 to Ratio A
 before Detune. Try 3 with +0.25 for 3.25×. **Chorus** blends in two moving
 delays above the sub bass. Start at 80 with **CH Rate** at 1 Hz and **CH Depth**
 at 1.15 ms. Set Chorus to zero to bypass it. Width is independent.
 
 **Pitch drop in 0.2.17**
 
-In FM Tone V2, scroll to the bottom of **LFO**. Raise **Pitch Drop** from zero to start each note high and let it fall to the key. Set **Drop Time** to 80 ms and play a low note. Try +2 octaves for a softer knock or +7 for a sharp click. Strike again after each change. Both controls are independent of the regular LFO.
+In FM Tone V2, scroll past **Sweep Time** in **LFO**. Raise **Pitch Drop** from zero to start each note high and let it fall to the key. Set **Drop Time** to 80 ms and play a low note. Try +2 octaves for a softer knock or +7 for a sharp click. Strike again after each change. Both controls are independent of the regular LFO.
 
 **Air in 0.2.16**
 

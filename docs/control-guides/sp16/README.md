@@ -1,12 +1,14 @@
 # Machine for SP-16
 
-**0.2.17-sp16.1** · 18 engines · 41 presets · 8 kit slots
+**0.2.18-sp16.1** · 18 engines · 41 presets · 8 kit slots
 
 ## Play your first sound
 
 1. Unzip the download on your computer. On the USB stick you start DriftOS from, open the `Plugins` folder (make it at the root of the stick if there is none) and drag `Machine.clap` and the `Machine` folder into it. If the computer asks, replace the older copies of these two. This guide and the licences are in `Machine/docs/`.
 2. In DriftOS, select **hdslave Machine** on an instrument track and open the editor.
 3. Start with **FM Keys** for chords, **Terrain Bass** for bass or **Kit Explorer** for drums. For the newest drum sounds, try **Kit Chrome**. For a low kick, long hats and two toms, try **Kit Low Wire Alt**. Use the host preset browser to switch sounds.
+
+Try **Moving Bass** and hold MIDI note 48 to hear a dip followed by a second swell. **Moving Bass Lite** uses the same algorithm with operator A feedback off to save CPU.
 
 ![FM Tone with Algorithm selected and six numbered knobs](fm.png)
 
@@ -16,7 +18,7 @@ Tap the **machine name** in the upper left to change engines. You can also press
 
 **Punch Kick** sweeps a sine and adds a click. **Reso Kick** strikes a resonator with a pulse and lets it ring.
 
-Some engines had other names up to 0.2.3: Bass drum is now **Punch Kick**, Ground is **Raw Tone**, Phase is **Phasebend**, Vox is **Vowel**, Modal is **Mallet**, Gendy is **Wander** and Kick is **Reso Kick**. Your projects and presets still open with the same sounds.
+Some engines had other names up to 0.2.3: Bass drum is now **Punch Kick**, Ground is **Raw Tone**, Phase is **Phasebend**, Vox is **Vowel**, Modal is **Mallet**, Gendy is **Wander** and Kick is **Reso Kick**. Projects saved before the Engine control was added open on V1. Choosing a factory preset again can load its newer sound.
 
 Changing engines loads that engine’s default voice controls. Your filter, amp and LFO settings stay in place. If you switch to Kit and go straight back to the same engine, Machine restores its voice settings.
 
@@ -61,13 +63,13 @@ In FM Tone V2, tap the selected **VOICE** tab to switch to bank 2. Knob 5 sets *
 
 On **LFO**, knob 5 sets **Mix sweep** and knob 6 sets **Sweep time**. Each note makes one triangle sweep and returns to the selected Mix. Positive sweeps head toward Y first and negative ones toward X. The usual LFO can still move another control. Phase, sweep and time apply to new notes. Width changes as you play. These four assignments replace the extra Machine, Volume and Cutoff shortcuts on those two encoder pages.
 
-In 0.2.17 tap **LFO** again in FM Tone to open bank 2. For a kick, choose V2, set **Pitch drop** to +6.8 octaves and **Drop time** to 83 ms, then strike a low note. Bring Pitch drop back to zero and strike again to hear the body alone. Both controls take effect on the next note. The LFO stays available.
+Tap **LFO** again in FM Tone to open bank 2. For a kick, choose V2, set **Pitch drop** to +6.8 octaves and **Drop time** to 83 ms, then strike a low note. Bring Pitch drop back to zero and strike again to hear the body alone. Both controls take effect on the next note. The LFO stays available.
 
 | Knob 1 | Knob 2 | Knob 3 | Knob 4 | Knob 5 | Knob 6 |
 | --- | --- | --- | --- | --- | --- |
 | Pitch drop | Drop time | Mix sweep | Sweep time | Speed | Depth |
 
-In the development build, tap **LFO** once more for FM Tone V2 bank 3.
+Tap **LFO** once more for FM Tone V2 bank 3.
 Try Ratio A at 3 with **A offset** at +0.25 for a 3.25× ratio before Detune.
 Use the selector to fine-tune A offset in steps of 0.001.
 Set **Chorus** to 80, **Ch rate** to 1 Hz and **Ch depth** to 1.15 ms.
