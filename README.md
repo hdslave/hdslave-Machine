@@ -19,7 +19,7 @@ Try **Moving Bass** to hear FM Tone V2 swell twice on a held note. **Moving Bass
   </tr>
 </table>
 
-**Downloads** · [SP-16 0.2.2-sp16.1](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.2-sp16.1/Machine-0.2.2-sp16.1-SP-16.zip) · [MPC Sample 0.2.3](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.3/hdslave-Machine-MPC-Sample-v0.2.3.zip)
+**Downloads** · [SP-16 0.2.18-sp16.1](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.18-sp16.1/Machine-0.2.18-sp16.1-SP-16.zip) · [MPC Sample 0.2.18](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.18/hdslave-Machine-MPC-Sample-v0.2.18.zip)
 
 ## Annotated control guides
 
@@ -746,26 +746,25 @@ meant to keep the sound must leave them as they are; `make fingerprint-update` r
 
 | Patch | V1 | V2 | Change | Estimated core share, V1 → V2 |
 |---|---:|---:|---:|---:|
-| Eight held FM voices with filter, LFO and drive | 193,988 | 177,565 | −8% | 4.04% → 3.70% |
-| FM Keys triad struck once per second | 82,087 | 66,944 | −18% | 1.71% → 1.39% |
-| RAW TONE, eight notes struck once per second | 4,823 | 4,446 | −8% | 0.10% → 0.09% |
-| RESO KICK every sixteenth note | 24,383 | 20,041 | −18% | 0.51% → 0.42% |
-| WANDER with eight voices | 101,945 | 72,990 | −28% | 2.12% → 1.52% |
-| PULSAR with eight voices | 112,700 | 77,419 | −31% | 2.35% → 1.61% |
-| TERRAIN with eight voices | 125,572 | 132,103 | +5% | 2.62% → 2.75% |
-| ORGAN with eight voices | 124,306 | 70,630 | −43% | 2.59% → 1.47% |
-| VOWEL with eight voices | 135,679 | 111,371 | −18% | 2.83% → 2.32% |
-| PLUCK with eight voices | 140,744 | 103,098 | −27% | 2.93% → 2.15% |
-| PHASEBEND with eight voices | 144,700 | 112,943 | −22% | 3.01% → 2.35% |
-| MALLET with eight voices | 156,564 | 95,085 | −39% | 3.26% → 1.98% |
+| Eight held FM voices with filter, LFO and drive | 193,988 | 176,376 | −9% | 4.04% → 3.67% |
+| FM Keys triad struck once per second | 82,087 | 66,223 | −19% | 1.71% → 1.38% |
+| RAW TONE, eight notes struck once per second | 4,823 | 4,066 | −16% | 0.10% → 0.08% |
+| RESO KICK every sixteenth note | 24,383 | 19,707 | −19% | 0.51% → 0.41% |
+| WANDER with eight voices | 101,945 | 72,953 | −28% | 2.12% → 1.52% |
+| PULSAR with eight voices | 112,700 | 77,382 | −31% | 2.35% → 1.61% |
+| TERRAIN with eight voices | 125,572 | 132,067 | +5% | 2.62% → 2.75% |
+| ORGAN with eight voices | 124,306 | 70,593 | −43% | 2.59% → 1.47% |
+| VOWEL with eight voices | 135,679 | 111,335 | −18% | 2.83% → 2.32% |
+| PLUCK with eight voices | 140,744 | 103,083 | −27% | 2.93% → 2.15% |
+| PHASEBEND with eight voices | 144,700 | 112,907 | −22% | 3.01% → 2.35% |
+| MALLET with eight voices | 156,564 | 95,070 | −39% | 3.26% → 1.98% |
 
-KIT playing a busy groove takes 40,856 instructions a block with every slot on V1, 34,720 on MD and 28,901 on AR
-(0.85%, 0.72% and 0.60% of a core). RAW TONE uses V2 in the MD and AR runs. Silence takes 3,776.
+KIT playing a busy groove takes 40,361 instructions a block with every slot on V1, 34,386 on MD and 28,567 on AR
+(0.84%, 0.72% and 0.60% of a core). RAW TONE uses V2 in the MD and AR runs. Silence takes 3,392.
 
-The V1 figures for both FM rows predate 0.2.5. On FM TONE V2, each pair of feedback samples depends on the preceding
-pair. Against 0.2.16, the changes were +0.33% for eight voices and +0.31% for FM Keys.
-TERRAIN V2 uses 5.2% more than V1 on MPC and 4.2% more in the [SP-16 model](docs/sp16-performance.md#voice-fixes-and-fm-routing-028).
-It follows two points at twice the sample rate when DRIFT is nonzero.
+The V2 and KIT measurements use 0.2.18. The V1 columns are historical comparisons.
+The V1 figures for both FM rows predate 0.2.5.
+TERRAIN V2 uses 5.2% more than the V1 reference on MPC. It follows two points at twice the sample rate when DRIFT is nonzero.
 
 The page costs the audio thread nothing but a 128-sample copy a block. On the screen thread, a full repaint is about
 390,000 instructions (TERRAIN's surface about 480,000), so 0.2–0.3 ms on the MPC. The plug-in asks for at most 30
