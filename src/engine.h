@@ -612,6 +612,12 @@ public:
         return true;
     }
 
+    // The ARMv7 control, voice and mix loops share four-way instruction
+    // cache sets. Recheck their placement with --sweep and modes 25 and 26
+    // after changing any of these functions or the compiler.
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    [[gnu::aligned(64)]]
+#endif
     void render (float* left, float* right, uint32_t frames, uint32_t fmFrames = 0)
     {
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
@@ -1287,6 +1293,9 @@ private:
         }
     }
 
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    [[gnu::hot]]
+#endif
     void control (uint32_t frames)
     {
         using namespace ParamId;
@@ -1681,6 +1690,9 @@ private:
         settle (voice, peak, machineDone, subEnd);
     }
     // A voice of a second engine, after its machine (finish.h).
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    [[gnu::aligned(16)]]
+#endif
     [[gnu::hot, gnu::noinline]] float finishVoice (Voice& voice, const Patch& patch, float* x, float* left, float* right, uint32_t n, bool boundary,
                                          bool subEnd, uint32_t at, bool fm2)
     {
@@ -1797,10 +1809,30 @@ private:
         if (! std::isfinite (voice.filter.ic1) || ! std::isfinite (voice.filter.ic2)) voice.filter.reset(); // never stuck on NaN
     }
 
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Keep just one copy for regular blocks and sparse cached slices.
+    [[gnu::noinline]]
+#endif
     void publishMeters()
     {
-        float m[8] {};
         const uint8_t kind = machineKind();
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+        if (kind == fmTone)
+        {
+            constexpr uint32_t count = sizeof (meters) / sizeof (meters[0]);
+            // Publish the occupied prefix directly. The first gap is silent,
+            // so resume one slot past it and pack any remaining live voices.
+            static_assert (count <= voiceCount);
+            uint32_t i = 0;
+            for (; i < count && voices[i].on; ++i)
+                meters[i].store (std::min (1.0f, voices[i].meter), std::memory_order_relaxed);
+            for (uint32_t j = i + 1; j < voiceCount && i < count; ++j)
+                if (voices[j].on) meters[i++].store (std::min (1.0f, voices[j].meter), std::memory_order_relaxed);
+            for (; i < count; ++i) meters[i].store (0.0f, std::memory_order_relaxed);
+            return;
+        }
+#endif
+        float m[8] {};
         uint32_t fmIndex = 0;
         for (const auto& voice : voices)
         {
@@ -1824,6 +1856,9 @@ private:
     }
 
     // FM TONE (fm.h).
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    [[gnu::hot]]
+#endif
     void renderFm2 (Voice& voice, const Patch& p, float* out, uint32_t n, bool slow, uint32_t at)
     {
         fm::State& state = fmStates[&voice - voices];

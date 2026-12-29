@@ -89,10 +89,13 @@ void meterPanel (Plugin& p, const float* left, const float* right, unsigned fram
         unsigned next = a.next.load (std::memory_order_relaxed);
         if (edge && !sounding)
             for (auto& sample : p.scope) sample.store (0.f, std::memory_order_relaxed);
-        for (unsigned i = frames > 128 ? frames - 128 : 0; sounding && i < frames; ++i)
+        // Copy up to the ring boundary before wrapping the write index.
+        for (unsigned i = frames > 128 ? frames - 128 : 0; sounding && i < frames;)
         {
-            p.scope[next].store (right ? (left[i] + right[i]) * .5f : left[i], std::memory_order_relaxed);
-            next = (next + 1) & 127;
+            const unsigned end = i + std::min (128 - next, frames - i);
+            for (; i < end; ++i)
+                p.scope[next++].store (right ? (left[i] + right[i]) * .5f : left[i], std::memory_order_relaxed);
+            next &= 127;
         }
         a.next.store (next, std::memory_order_release);
         a.elapsed += frames;

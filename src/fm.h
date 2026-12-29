@@ -1153,6 +1153,9 @@ struct PairBlock
 
 // `n` frames of a voice, from frame `at` of the sub-block (32 frames) they are in, after its begin(). `out` has room
 // for the next multiple of four.
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+[[gnu::aligned(256)]]
+#endif
 inline void render (State& s, const Settings& set, const Envelopes& shape, uint32_t* phases, float* env, uint8_t* stage,
                     float* out, uint32_t n, uint32_t at, float offsetCoef)
 {
