@@ -48,6 +48,11 @@ int main (int argc, char** argv)
         for (int j = 0; j < keys; j++)
             e.note (kind == machine::kit ? 36 + j : root + intervals[j], t, off + j);
     };
+#ifdef BENCH_SWEEP
+    constexpr bool sweep = true;
+#else
+    constexpr bool sweep = false;
+#endif
     const int spacing[] = {1, 2, 3, 4, 7, 15};
     for (int b = 0; b <= 192; b++)
     {
@@ -88,7 +93,7 @@ int main (int argc, char** argv)
             else
                 chord (48, 0, 0);
         }
-        if (b == 128)
+        if (sweep ? b >= 48 : b == 128)
         {
 #ifdef BENCH_RETRIGGER
             chord (48, 0, 8);
@@ -100,10 +105,18 @@ int main (int argc, char** argv)
             }
             if (splits)
             {
+                // Move the base level between blocks as well as within each block.
+                const double base = sweep ? level - .01 * (b % 12) : level;
                 for (unsigned i = 0; i < 64; i += spacing[mode % 10])
                     e.param (id::volume,
-                             level + (((mode >= 50 && mode < 56) || mode >= 80) && (i / spacing[mode % 10]) % 2 ? .01 : 0.), i);
+                             base + (((mode >= 50 && mode < 56) || mode >= 80) && (i / spacing[mode % 10]) % 2 ? .01 : 0.), i);
             }
+            if (sweep && mode >= 86 && mode <= 89)
+                for (unsigned i = mode == 88 ? 33 : 0; i < 64; i += mode == 89 ? 3 : 1)
+                {
+                    if (mode == 87 && (i & 1)) e.param (id::volume, .71 + .01 * ((i + b) % 5), i);
+                    else e.param (id::filterFreq, .35 + .48 * ((i + 7 * b) % 64) / 64., i);
+                }
             if (mode == 49)
                 for (unsigned i = 0; i < 64; i++)
                     e.midi (i, 0xf8);

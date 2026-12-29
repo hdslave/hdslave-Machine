@@ -619,23 +619,29 @@ public:
         // frame on the regular path for releases and voice tails.
         if (fmRead && fmMixOnly && fmCachedVoices && right && right != left && frames && frames <= 2 && frames < subLeft)
         {
+            // One loop keeps the compiler from cloning the mixer for pairs.
+            // A single frame has identical endpoints and only writes the first sum.
             float sample = 0.0f, next = 0.0f;
             for (uint32_t mask = fmCachedVoices; mask; mask &= mask - 1)
             {
                 const uint32_t k = __builtin_ctz (mask);
-                const float x = fmBuffer[k][fmRead];
-                sample += x;
-                float peak = std::fabs (x);
-                if (frames == 2)
-                {
-                    const float y = fmBuffer[k][fmRead + 1];
-                    next += y;
-                    peak = std::max (peak, std::fabs (y));
-                }
+                const float* x = fmBuffer[k] + fmRead;
+                const float last = x[frames - 1];
+                sample += x[0];
+                next += last;
+                const float peak = std::max (std::fabs (x[0]), std::fabs (last));
                 auto& level = voices[k].meter;
                 level = std::max (peak, level * 0.85f);
             }
-            publishMeters();
+            // With every meter occupied in slot order, no voice search or
+            // compaction is needed. Gaps and fading voices use the usual scan.
+            constexpr uint32_t meterCount = sizeof (meters) / sizeof (meters[0]);
+            if (fmCachedVoices == (1u << meterCount) - 1)
+            {
+                for (uint32_t i = 0; i < meterCount; ++i)
+                    meters[i].store (std::min (1.0f, voices[i].meter), std::memory_order_relaxed);
+            }
+            else publishMeters();
             *left = *right = sample;
             if (frames == 2) left[1] = right[1] = next;
             fmRead += frames;

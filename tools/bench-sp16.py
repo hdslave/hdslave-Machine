@@ -28,12 +28,13 @@ def workloads():
     return cases
 
 
-def build(directory, retrigger=False):
+def build(directory, retrigger=False, sweep=False):
     runner = directory / 'run'
     plugin = directory / 'cache.so'
     subprocess.run(['arm-linux-gnueabi-g++', '-std=c++17', '-O2', '-march=armv7-a', '-marm', '-no-pie',
                     '-Wall', '-Wextra', '-Werror', '-Isrc', '-Ithird_party/sp16plugins', '-Ithird_party/clap/include',
                     *(['-DBENCH_RETRIGGER'] if retrigger else []),
+                    *(['-DBENCH_SWEEP'] if sweep else []),
                     'tests/bench-sp16.cpp', '-static-libgcc', '-static-libstdc++', '-ldl', '-o', runner], check=True)
     subprocess.run(['cc', '-O3', '-fPIC', '-shared', '-I' + os.getenv('QEMU_PLUGIN_INCLUDE', 'build'),
                     'tools/qemu-callback-cache.c', '-o', plugin], check=True)
@@ -55,7 +56,9 @@ def measure(command, mode, padding):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--retrigger', action='store_true', help='Measure drum and KIT attacks separately')
+    pattern = parser.add_mutually_exclusive_group()
+    pattern.add_argument('--sweep', action='store_true', help='Apply FM automation in every measured block (80-89)')
+    pattern.add_argument('--retrigger', action='store_true', help='Measure drum and KIT attacks separately')
     parser.add_argument('reference', type=Path)
     parser.add_argument('candidate', type=Path)
     cases = workloads()
@@ -63,6 +66,10 @@ def main():
     args = parser.parse_args()
     if args.retrigger:
         cases = {i: cases[i] + ' retrigger' for i in (1, 2, 3, 4, 5, 6, 7, 8, 17, *range(101, 107), 108, *range(201, 207), 208)}
+    elif args.sweep:
+        cases = {i: cases[i] + ' sweep' for i in range(80, 86)}
+        cases.update({86: 'FM cutoff 1f', 87: 'FM alternating cutoff and volume',
+                      88: 'FM cutoff frames 33-63', 89: 'FM cutoff 3f'})
     modes = args.modes or sorted(cases)
     if not set(modes) <= cases.keys():
         parser.error('Unknown workload. Valid modes are ' + ', '.join(map(str, sorted(cases))))
@@ -73,7 +80,7 @@ def main():
     totals = {}
     slower = 0
     with tempfile.TemporaryDirectory(dir='build') as tmp:
-        command = build(Path(tmp), args.retrigger)
+        command = build(Path(tmp), args.retrigger, args.sweep)
         for name, path in [('reference', args.reference), ('candidate', args.candidate)]:
             # Always the same guest path and arguments, even for long input filenames.
             shutil.copyfile(path, command[-1])

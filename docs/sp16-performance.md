@@ -181,9 +181,12 @@ make -j2 sp16-test
 make sp16-compare SP16_REFERENCE=build/reference.clap
 python3 tools/bench-sp16.py build/previous.clap build/Machine-sp16.clap > build/callbacks.csv
 python3 tools/bench-sp16.py --retrigger build/previous.clap build/Machine-sp16.clap > build/strikes.csv
+python3 tools/bench-sp16.py --sweep build/previous.clap build/Machine-sp16.clap > build/sweeps.csv
 ```
 
 The benchmark uses QEMU 7.2.22 in user mode. Append case numbers for a subset, for example `22 23 24 28`. The runner checks the stereo hash, peak and redraw count for each workload. The CSV contains a row for each measured callback. The hash covers the entire render, including the first 48 unmeasured blocks.
+
+With `--sweep`, eight simultaneous FM notes sustain through 145 consecutive automation blocks. Modes 80–85 move volume every 1, 2, 3, 4, 7 or 15 frames. Mode 86 moves cutoff every frame, 87 alternates cutoff and volume, 88 moves cutoff only on frames 33–63 and 89 moves cutoff every third frame. The editor stays closed. Compare blocks 49–192 for warm totals and count block 48 separately. Without this option modes 80–85 still send just one burst at block 128.
 
 The QEMU plug-in counts guest instructions between markers around the process call. It models separate 32 KiB four-way L1 caches with 32-byte lines, guest virtual addresses and least-recently-used replacement. Both start empty at block 48 and warm for 80 calls before block 128. Only that block records distinct data lines. Both binaries run at the same guest path with the same arguments. Layout B adds 80 bytes to the environment. The model excludes host work between callbacks, prefetch and other threads.
 
