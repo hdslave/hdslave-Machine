@@ -488,6 +488,11 @@ struct Waves
             }
     }
 };
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+// Keep feedback sine reads away from the active operator buffers in the
+// ARMv7 data cache. The waveform contents and row order stay fixed.
+alignas (2048)
+#endif
 inline const Waves waveTables {};
 // The wave at one position of HARM (0..26), worked out again only when that moves.
 struct Wave
@@ -1166,8 +1171,12 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
     const uint32_t frames = (n + 3) & ~3u, count = 2 * frames; // rounded up; what lies past the end is dropped
     const bool exact = ! s.ramps;
     const F four = all (4.0f);
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+    const F first { (float) at + 1.0f, (float) at + 2.0f, (float) at + 3.0f, (float) at + 4.0f };
+#else
     const float times[4] = { (float) at + 1.0f, (float) at + 2.0f, (float) at + 3.0f, (float) at + 4.0f };
     const F first = load (times);
+#endif
     // A ramp's frames at the doubled rate, each twice, `by` something else.
     auto travel = [&] (float* to, const Ramp& ramp, const float* by) {
         const F from = all (ramp.from), step = all ((ramp.to - ramp.from) * (1.0f / (float) most));
@@ -1180,7 +1189,22 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         }
     };
 
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Keep the operator inputs and sample buffers in a fixed order. When
+    // the carrier and the host event list share an L1 set, per-frame
+    // automation repeatedly evicts voice state and waveform data.
+    struct alignas (16)
+    {
+        Source sources[3];
+        alignas (16) float depth[3][fast];
+        float wave[4][fast];
+    } scratch;
+    auto& depth = scratch.depth;
+    auto& wave = scratch.wave;
+    alignas (16) float level[2][most];
+#else
     alignas (16) float level[2][most], depth[3][fast];
+#endif
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     // When both groups are in decay or release, up to the next
     // grid boundary, run the two dependent recurrences side by side. ARMv7
@@ -1298,7 +1322,9 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
             if ((path.shaped >> k & 1) && (shape.paired || s.previous[k - 1].audible || s.level[k - 1].audible)
                 && (exact || ! s.env[k != A].still()))
                 heard |= (uint8_t) (1u << k);
+#if !(MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__))
     alignas (16) float wave[4][fast];
+#endif
     static constexpr Op orders[2][4] = { { B2, B1, A, C }, { A, B2, B1, C } };
     for (const Op op : orders[route.first])
     {
@@ -1307,7 +1333,11 @@ inline void render (State& s, const Settings& set, const Envelopes& shape, uint3
         const uint8_t to = (uint8_t) (1u << op);
         // One that rests is heard from no more, unless it is heard itself.
         if (! ((heard | (path.live & s.active)) & to)) continue;
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+        auto& by = scratch.sources;
+#else
         Source by[3];
+#endif
         int sources = 0;
         Depths depths = exact ? exactly : steady;
         // Follow only connected sources. Keep operator order for the

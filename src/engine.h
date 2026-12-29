@@ -1450,6 +1450,10 @@ private:
 #endif
 
     // --- A voice ----------------------------------------------------------------------------------------------
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Align the ARMv7 voice loop to reduce instruction cache conflicts.
+    [[gnu::aligned(16)]]
+#endif
     void renderVoice (Voice& voice, float* left, float* right, uint32_t n, bool boundary, bool subEnd, uint32_t at)
     {
         const Patch& patch = voice.owns ? voice.own : voice.slot >= 0 ? slots[voice.slot] : main;

@@ -508,6 +508,10 @@ struct IndexOfId
         for (uint32_t i = 0; i < params.count; ++i) row[params.rows[i].id] = (int16_t) i;
     }
 };
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+// Separate the event lookup from the hot FM data during dense automation.
+alignas (256)
+#endif
 inline const IndexOfId indexOfId {};
 inline int paramIndex (uint32_t id) { return id < ParamId::end ? indexOfId.row[id] : -1; }
 inline const Param& paramAt (uint32_t index) { return params.rows[index]; }

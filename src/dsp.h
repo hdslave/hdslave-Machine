@@ -21,6 +21,11 @@ struct SineTable
             v[i] = (float) std::sin (2.0 * 3.14159265358979323846 * i / 2048.0);
     }
 };
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+// Page-align the sine table. Together with the HARM bank alignment this
+// reduces data cache conflicts when multiple FM voices use feedback.
+alignas (4096)
+#endif
 inline const SineTable sineTable {};
 inline float sine (uint32_t phase)
 {
