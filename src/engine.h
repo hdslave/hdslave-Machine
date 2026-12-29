@@ -1752,7 +1752,11 @@ private:
             if (! voice.on) continue;
             const float level = std::min (1.0f, voice.meter);
             if (kind == kit && voice.slot >= 0) m[voice.slot] = std::max (m[voice.slot], level);
-            else if (! drum (kind)) { if (fmIndex < 8) m[fmIndex++] = level; }
+            else if (! drum (kind))
+            {
+                if (fmIndex < 8) m[fmIndex++] = level;
+                if (fmIndex == 8 && kind != kit) break;
+            }
             else m[0] = std::max (m[0], level);
         }
         for (uint32_t i = 0; i < 8; ++i) meters[i].store (m[i], std::memory_order_relaxed);
@@ -1768,13 +1772,12 @@ private:
     void renderFm2 (Voice& voice, const Patch& p, float* out, uint32_t n, bool slow, uint32_t at)
     {
         fm::State& state = fmStates[&voice - voices];
-        fm::Settings set;
-        set.algorithm = std::min (7, std::max (0, (int) p.v[0] - 1));
+        const int algorithm = std::min (7, std::max (0, (int) p.v[0] - 1));
         // Use the actual amp release, including any deferred note-off.
         if (state.gates && voice.ampStage == Voice::release)
             fm::release (state, voice.e, voice.fmStage, slow ? 0 : at);
-        const fm::Envelopes shape { fmAtk, fmDec, fmEnd, set.algorithm == 6 };
-        set.index = fm::indexTurns * (0.6f + 0.4f * voice.velocity);
+        const fm::Envelopes shape { fmAtk, fmDec, fmEnd, algorithm == 6 };
+        const float index = fm::indexTurns * (0.6f + 0.4f * voice.velocity);
         if (feedFor != p.knob[6]) feedFor = p.knob[6], feedTurns = fm::feedbackTurns (feedFor);
         if (slow)
         {
@@ -1815,8 +1818,8 @@ private:
                     const float busy[] { busyC, busyA, busyA, 1.0f };
                     float depth[3];
                     for (int k = 0; k < 3; ++k)
-                        depth[k] = state.level[k].at (k ? y : x) * set.index * 2.0f * dsp::pi;
-                    return fm::contain (fm::algorithms[set.algorithm], freq, busy, feedTurns * 2.0f * dsp::pi,
+                        depth[k] = state.level[k].at (k ? y : x) * index * 2.0f * dsp::pi;
+                    return fm::contain (fm::algorithms[algorithm], freq, busy, feedTurns * 2.0f * dsp::pi,
                                         depth, fm::fastest * rate, keep);
                 };
                 // If a full envelope fits at the top of the low register,
@@ -1824,7 +1827,7 @@ private:
                 const float top = rate * (1.0f / 96.0f);
                 const bool low = hz <= top && a <= 1.0f && b <= 1.0f;
                 float keep[3];
-                key[0] = set.index;
+                key[0] = index;
                 if (low && ! fm::sameTuning (fmRange, key))
                 {
                     std::memcpy (fmRange, key, sizeof (key));
@@ -1834,22 +1837,22 @@ private:
                 if (low && fmClear)
                 {
                     state.unrestricted = true;
-                    for (auto& level : state.level) level.scale (set.index * fm::phaseUnit);
+                    for (auto& level : state.level) level.scale (index * fm::phaseUnit);
                 }
                 else
                 {
                     state.unrestricted = check (hzs, a, b, keep);
-                    for (int k = 0; k < 3; ++k) state.level[k].scale (set.index * fm::phaseUnit * keep[k]);
+                    for (int k = 0; k < 3; ++k) state.level[k].scale (index * fm::phaseUnit * keep[k]);
                 }
             }
             fm::drive (state, driving, driveGain, driveMakeup, voice.fresh);
             fm::begin (state, shape, mixX, mixY, voice.e, voice.fmStage, voice.fresh);
         }
-        for (int k = 0; k < 4; ++k) set.inc[k] = voice.fmInc[k];
+        fm::Settings set { algorithm, { voice.fmInc[0], voice.fmInc[1], voice.fmInc[2], voice.fmInc[3] },
+                           nullptr, 1.0f, nullptr, feedTurns, index };
         const float harm = p.v[4];
         if (harm != 0.0f) (harm < 0.0f ? set.carrier : set.modulator) = fmWave.get (std::fabs (harm) * (float) (fm::waveCount - 1));
-        set.partials = harm < 0.0f ? fm::partialsLeft ((float) set.inc[0] * (2.0f / 4294967296.0f)) : 1.0f;
-        set.feedback = feedTurns;
+        if (harm < 0.0f) set.partials = fm::partialsLeft ((float) set.inc[0] * (2.0f / 4294967296.0f));
         const float offset = dcCoef - state.airCut * (2.0f * dsp::pi * 140.0f * invRate);
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
         if (!rounding && n == sub && !voice.apart && !voice.owns && fmPair.render (state, set, shape, voice.ph, voice.e, voice.fmStage,
