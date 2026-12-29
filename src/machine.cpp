@@ -1218,6 +1218,9 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
         uint32_t fmFrames = 0;
         if (until < frames)
         {
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+            until = done + p.engine.mixLimit (until - done);
+#endif
             const uint32_t step = p.engine.fmWindow();
             const uint32_t limit = done + std::min (step, frames - done);
 #if defined(__ARM_NEON) && ! defined(__aarch64__)

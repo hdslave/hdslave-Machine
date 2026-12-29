@@ -569,14 +569,33 @@ public:
     }
 
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Re-enter lookahead at the next tick even when edits straddle the boundary.
+    uint32_t mixLimit (uint32_t span) const
+    {
+        return fmMixOnly ? std::min (subLeft, span) : span;
+    }
+
     // Keep scalar gain and envelope boundaries under directed rounding.
     void cacheMix()
     {
 #if MACHINE_SP16
         if (rounding) return;
 #endif
-        for (const auto& voice : voices)
-            if (voice.on && voice.glideHz) return;
+        // Volume and cutoff leave the voice list intact. Reuse it for
+        // the cached slices when there are no outgoing voices or stereo FX.
+        bool direct = main.kind == fmTone && !fmWidthBus.valid && !fmChorusBus.valid
+                      && v[ParamId::fmWidth] == 0.0f && v[ParamId::fmChorus] == 0.0f;
+        uint32_t mask = 0;
+        for (uint32_t i = 0; i < voiceCount; ++i)
+        {
+            const auto& voice = voices[i];
+            if (!voice.on) continue;
+            if (voice.glideHz) return;
+            if (voice.kind != fmTone || voice.engine == drums::v1 || voice.owns || voice.apart || voice.slot >= 0 || voice.choking)
+                direct = false;
+            mask |= 1u << i;
+        }
+        fmCachedVoices = direct ? mask : 0;
         fmMixOnly = true;
     }
 #endif
@@ -595,6 +614,36 @@ public:
 
     void render (float* left, float* right, uint32_t frames, uint32_t fmFrames = 0)
     {
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+        // Dry voices can sum short cached slices in order. Keep the last
+        // frame on the regular path for releases and voice tails.
+        if (fmRead && fmMixOnly && fmCachedVoices && right && right != left && frames && frames <= 2 && frames < subLeft)
+        {
+            float sample = 0.0f, next = 0.0f;
+            for (uint32_t mask = fmCachedVoices; mask; mask &= mask - 1)
+            {
+                const uint32_t k = __builtin_ctz (mask);
+                const float x = fmBuffer[k][fmRead];
+                sample += x;
+                float peak = std::fabs (x);
+                if (frames == 2)
+                {
+                    const float y = fmBuffer[k][fmRead + 1];
+                    next += y;
+                    peak = std::max (peak, std::fabs (y));
+                }
+                auto& level = voices[k].meter;
+                level = std::max (peak, level * 0.85f);
+            }
+            publishMeters();
+            *left = *right = sample;
+            if (frames == 2) left[1] = right[1] = next;
+            fmRead += frames;
+            subLeft -= frames;
+            shaft += (uint64_t) frames * (uint32_t) (pitchRatio * 16777216.0f);
+            return;
+        }
+#endif
         if (fmFrames > frames) fmSpan = fmFrames;
         std::fill (left, left + frames, 0.0f);
         if (right != nullptr) std::fill (right, right + frames, 0.0f);
@@ -2869,6 +2918,7 @@ private:
     uint32_t fmSpan = 0, fmRead = 0;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     bool fmMixOnly = false;
+    uint16_t fmCachedVoices = 0;
 #endif
     fm::Wave fmWave;
     alignas (16) float fmBuffer[voiceCount][sub];

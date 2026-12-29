@@ -123,7 +123,7 @@ uint64_t automatedChord (const char* path, bool clock)
     assert (p->activate (p, 44100, 1, 128) && p->start_processing (p));
     Events e;
     Audio a (e);
-    for (unsigned b = 0; b < 48; ++b)
+    for (unsigned b = 0; b < 96; ++b)
     {
         e.clear ();
         if (!b)
@@ -135,11 +135,30 @@ uint64_t automatedChord (const char* path, bool clock)
         }
         if (b == 12) e.note (70, 0, 109);
         if (b == 30) e.note (-1, 0, -1, CLAP_EVENT_NOTE_OFF, -1);
+        // Cross tick boundaries without an edit on frame 32. Retune a held
+        // chord, bring the stereo returns in and out, then release mid-step.
+        if (b == 48)
+        {
+            e.param (id::fmAEnd, 1);
+            e.param (id::fmBEnd, 1);
+            e.param (id::fmAMode, 1);
+            e.param (id::fmBMode, 1);
+            for (int j = 0; j < 8; ++j) e.note (41 + 2 * j, 0, 120 + j);
+        }
+        if (b == 56) e.param (id::fmALevel, .75);
+        if (b == 60) e.param (id::fmWidth, .6);
+        if (b == 65) e.param (id::fmChorus, .5);
+        if (b == 69) e.param (id::fmWidth, 0);
+        if (b == 74) e.param (id::fmChorus, 0);
+        if (b == 76) e.param (id::fmBEnd, .2);
         a.block.frames_count = b == 20 ? 37 : b == 21 ? 91 : 64;
-        for (unsigned t = b % 5 ? 0 : 33; t < a.block.frames_count; t += 1 + b % 3)
+        constexpr unsigned strides[] = { 3, 7, 15, 1 };
+        const unsigned stride = b < 48 ? 1 + b % 3 : strides[b % 4];
+        for (unsigned t = b % 5 ? 0 : 33; t < a.block.frames_count; t += stride)
         {
             const auto param = b % 4 == 0 || (b % 4 == 1 && (t & 1)) ? id::filterFreq : id::volume;
             e.param (param, ((b * 7 + t) % 31) / 30., t);
+            if (b == 79 && t == 17) e.note (-1, t, -1, CLAP_EVENT_NOTE_OFF, -1);
             if (clock) e.midi (t, 0xf8);
         }
         assert (p->process (p, &a.block) != CLAP_PROCESS_ERROR);
