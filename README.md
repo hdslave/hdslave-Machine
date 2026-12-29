@@ -1,6 +1,6 @@
 # hdslave Machine
 
-**Machine 0.2.18** · MPC Sample and SP-16
+**Machine 0.2.18** · MPC Sample and SP-16 · **Desktop 0.1.6**
 
 Try **Moving Bass** to hear FM Tone V2 swell twice on a held note. **Moving Bass Lite** turns off operator A feedback to save CPU. **Kit Chrome** and **Kit Ember** bring two more drum kits to the 41 factory presets.
 
@@ -19,7 +19,9 @@ Try **Moving Bass** to hear FM Tone V2 swell twice on a held note. **Moving Bass
   </tr>
 </table>
 
-**Downloads** · [SP-16 0.2.18-sp16.1](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.18-sp16.1/Machine-0.2.18-sp16.1-SP-16.zip) · [MPC Sample 0.2.18](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.18/hdslave-Machine-MPC-Sample-v0.2.18.zip)
+**Downloads** · [MPC Sample 0.2.18](https://github.com/hdslave/hdslave-Machine/releases/download/v0.2.18/hdslave-Machine-MPC-Sample-v0.2.18.zip) · [SP-16 0.2.18-sp16.1](https://github.com/hdslave/hdslave-Machine/releases/download/sp16-v0.2.18-sp16.1/Machine-0.2.18-sp16.1-SP-16.zip)
+
+**Desktop 0.1.6** · Mac [CLAP](https://github.com/hdslave/hdslave-Machine/releases/download/desktop-v0.1.6/Machine-0.1.6-macOS-universal-CLAP.zip) · Windows [CLAP](https://github.com/hdslave/hdslave-Machine/releases/download/desktop-v0.1.6/Machine-0.1.6-Windows-x64-CLAP.zip)
 
 ## Annotated control guides
 

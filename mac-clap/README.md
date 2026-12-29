@@ -1,5 +1,7 @@
 # hdslave Machine — macOS (and Windows) Desktop CLAP Plug-in
 
+**Desktop 0.1.6** · Mac [CLAP](https://github.com/hdslave/hdslave-Machine/releases/download/desktop-v0.1.6/Machine-0.1.6-macOS-universal-CLAP.zip) · Windows [CLAP](https://github.com/hdslave/hdslave-Machine/releases/download/desktop-v0.1.6/Machine-0.1.6-Windows-x64-CLAP.zip)
+
 Separate desktop CLAP build of **hdslave Machine** for **FL Studio** (2024+) and any other CLAP host on macOS (Apple Silicon / Intel) and Windows (x64).
 
 ![Machine voice controls and oscilloscope during playback](assets/desktop-preview.webp)
