@@ -59,6 +59,8 @@ def main():
     pattern = parser.add_mutually_exclusive_group()
     pattern.add_argument('--sweep', action='store_true', help='Apply FM automation in every measured block (80-89)')
     pattern.add_argument('--retrigger', action='store_true', help='Measure drum and KIT attacks separately')
+    parser.add_argument('--strict-cache', action='store_true',
+                        help='Fail if any matched callback has more L1D or L1I misses')
     parser.add_argument('reference', type=Path)
     parser.add_argument('candidate', type=Path)
     cases = workloads()
@@ -79,6 +81,8 @@ def main():
     counts = {}
     totals = {}
     slower = 0
+    cache_rows = {}
+    more_data = more_code = 0
     with tempfile.TemporaryDirectory(dir='build') as tmp:
         command = build(Path(tmp), args.retrigger, args.sweep)
         for name, path in [('reference', args.reference), ('candidate', args.candidate)]:
@@ -99,13 +103,24 @@ def main():
                         raise ValueError(f'Instruction counts changed with stack layout in case {mode}')
                     if name == 'candidate':
                         slower += sum(b > a for a, b in zip(counts['reference', mode], instructions))
+                    if args.strict_cache:
+                        if name == 'reference':
+                            cache_rows[mode, layout] = rows
+                        else:
+                            # measure() checks block numbers and order. Compare each cache
+                            # separately so a gain in one cannot hide a loss in the other.
+                            for before, after in zip(cache_rows[mode, layout], rows):
+                                more_data += after[2] > before[2]
+                                more_code += after[3] > before[3]
                     digest = result.split()[2].split('=')[1]
                     writer.writerows([mode, cases[mode], layout, name, *row, digest] for row in rows)
             sys.stdout.flush()
     print(f'{len(modes)} cases, 2 layouts, {slower} callbacks with more instructions', file=sys.stderr)
     for label, before, after in zip(('instructions', 'L1D misses', 'L1I misses'), totals['reference'], totals['candidate']):
         print(f'{label}: {before} -> {after} ({(after / before - 1):+.2%})', file=sys.stderr)
-    if slower:
+    if args.strict_cache:
+        print(f'Callbacks with more misses: L1D {more_data}, L1I {more_code}', file=sys.stderr)
+    if slower or more_data or more_code:
         sys.exit('Check callback regressions in the CSV.')
 
 

@@ -343,9 +343,16 @@ struct Width
 {
     static constexpr uint32_t size = 4096, mask = size - 1;
     float ring[size + 1] {}; // mirror sample zero for a two-sample read at the wrap
+#if !(MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__))
     uint32_t write = 0, valid = 0, phase[2] {}, inc[2] {};
+#endif
     float low = 0.0f, gain = 0.0f, highPass = 0.0f, slew = 0.0f, scale = 0.0f;
     float bass = 0.0f, body = 0.0f, focus = 0.0f, narrow = 0.0f;
+#if MACHINE_SP16 && defined(__ARM_NEON) && ! defined(__aarch64__)
+    // Every machine checks valid even when width is idle. Keep the counters
+    // next to the engine parameters so a drum hit can reuse their cache line.
+    uint32_t write = 0, valid = 0, phase[2] {}, inc[2] {};
+#endif
     void reset()
     {
         bass = body = focus = narrow = 0.0f;

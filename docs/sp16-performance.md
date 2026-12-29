@@ -186,6 +186,8 @@ python3 tools/bench-sp16.py --sweep build/previous.clap build/Machine-sp16.clap 
 
 The benchmark uses QEMU 7.2.22 in user mode. Append case numbers for a subset, for example `22 23 24 28`. The runner checks the stereo hash, peak and redraw count for each workload. The CSV contains a row for each measured callback. The hash covers the entire render, including the first 48 unmeasured blocks.
 
+Add `--strict-cache` to any of these benchmark commands to reject an increase in either L1 data or L1 instruction misses on any matched callback. Each layout is compared separately, including cold block 48. The default instruction-count check still applies. For example, run `python3 tools/bench-sp16.py --strict-cache --retrigger build/previous.clap build/Machine-sp16.clap > build/strikes.csv` to check each single drum and the eight simultaneous KIT hits.
+
 With `--sweep`, eight simultaneous FM notes sustain through 145 consecutive automation blocks. Modes 80–85 move volume every 1, 2, 3, 4, 7 or 15 frames. Mode 86 moves cutoff every frame, 87 alternates cutoff and volume, 88 moves cutoff only on frames 33–63 and 89 moves cutoff every third frame. The editor stays closed. Compare blocks 49–192 for warm totals and count block 48 separately. Without this option modes 80–85 still send just one burst at block 128.
 
 After changing ARMv7 function placement, run the sweep and also run modes `25 26` without `--sweep`. They send one volume or cutoff change per block with the editor open. Check the full warm window as well as block 128. A layout that keeps the voice and mixer loops in cache during dense edits can still evict code used by the filter or the scope. Recheck both data layouts and the release peak whenever the compiler or link order changes.
