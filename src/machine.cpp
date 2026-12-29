@@ -498,33 +498,37 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
     }
 }
 
-void takeMain (Plugin& p)
+// Keep the full parameter snapshot off the audio stack when there
+// are no pending edits. A concurrent main-thread write retries next block.
+[[gnu::noinline]] void applyMain (Plugin& p)
+{
+    const uint32_t seq = p.mainSeq.load (std::memory_order_acquire);
+    float set[paramCount];
+    for (uint32_t i = 0; i < paramCount; ++i) set[i] = p.values[i].load (std::memory_order_relaxed);
+    const uint32_t loads = p.loads.load (std::memory_order_relaxed);
+    std::atomic_thread_fence (std::memory_order_acquire);
+    if ((seq & 1) != 0 || p.mainSeq.load (std::memory_order_relaxed) != seq)
+        p.mainChanged.store (true, std::memory_order_relaxed);
+    else
+    {
+        const int machineRow = paramIndex (ParamId::machine);
+        bool moved = false;
+        for (int pass = 0; pass < 2; ++pass)
+            for (uint32_t i = 0; i < paramCount; ++i)
+            {
+                if ((pass == 0) != ((int) i == machineRow)) continue;
+                if (set[i] != p.applied[i]) p.applied[i] = set[i], p.engine.set (paramAt (i).id, set[i]), moved = true;
+            }
+        if (moved && loads != p.loadsTaken) p.engine.crossOver();
+        p.loadsTaken = loads;
+    }
+}
+
+[[gnu::noinline]] void takeMain (Plugin& p)
 {
     // Values the main thread changed (a state or preset loaded, a flush, the page's edit): taken as one set, the
     // machine first. A set still being written waits for the next block.
-    if (p.mainChanged.exchange (false, std::memory_order_acq_rel))
-    {
-        const uint32_t seq = p.mainSeq.load (std::memory_order_acquire);
-        float set[paramCount];
-        for (uint32_t i = 0; i < paramCount; ++i) set[i] = p.values[i].load (std::memory_order_relaxed);
-        const uint32_t loads = p.loads.load (std::memory_order_relaxed);
-        std::atomic_thread_fence (std::memory_order_acquire);
-        if ((seq & 1) != 0 || p.mainSeq.load (std::memory_order_relaxed) != seq)
-            p.mainChanged.store (true, std::memory_order_relaxed);
-        else
-        {
-            const int machineRow = paramIndex (ParamId::machine);
-            bool moved = false;
-            for (int pass = 0; pass < 2; ++pass)
-                for (uint32_t i = 0; i < paramCount; ++i)
-                {
-                    if ((pass == 0) != ((int) i == machineRow)) continue;
-                    if (set[i] != p.applied[i]) p.applied[i] = set[i], p.engine.set (paramAt (i).id, set[i]), moved = true;
-                }
-            if (moved && loads != p.loadsTaken) p.engine.crossOver();
-            p.loadsTaken = loads;
-        }
-    }
+    if (p.mainChanged.exchange (false, std::memory_order_acq_rel)) applyMain (p);
 }
 
 void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const clap_output_events* out)
@@ -1139,6 +1143,17 @@ static uint32_t fmOffRun (Engine& engine, const clap_input_events* in, uint32_t 
 }
 #endif
 
+static bool isMixEdit (const clap_event_header* e)
+{
+    if (e->type != CLAP_EVENT_PARAM_VALUE) return false;
+    const auto id = reinterpret_cast<const clap_event_param_value*> (e)->param_id;
+#if defined(__ARM_NEON) && ! defined(__aarch64__)
+    return id == ParamId::volume || id == ParamId::filterFreq;
+#else
+    return id == ParamId::volume;
+#endif
+}
+
 static bool isNoteOff (const clap_event_header* e)
 {
     if (e->type != CLAP_EVENT_MIDI) return e->type == CLAP_EVENT_NOTE_OFF;
@@ -1206,7 +1221,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
             const uint32_t step = p.engine.fmWindow();
             const uint32_t limit = done + std::min (step, frames - done);
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-            // If a release falls inside a later complete control step, end
+            // If a release or mix edit falls in a later complete step, end
             // this render at its start. The next iteration can then cache
             // that step with the usual gate, rounding and event checks.
             if (step && until > limit)
@@ -1215,7 +1230,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
                 if (offset && frames - until >= sub - offset)
                 {
                     const auto* e = in->get (in, next);
-                    if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && isNoteOff (e)) until -= offset;
+                    if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && (isNoteOff (e) || isMixEdit (e))) until -= offset;
                 }
             }
 #endif
@@ -1231,9 +1246,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
                     last = e->time;
                     if (e->space_id == CLAP_CORE_EVENT_SPACE_ID)
                     {
-                        if (e->type == CLAP_EVENT_PARAM_VALUE
-                            && reinterpret_cast<const clap_event_param_value*> (e)->param_id == ParamId::volume)
-                            continue;
+                        if (isMixEdit (e)) continue;
                         if (isNoteOff (e) && (triggersOnly || p.engine.fmTriggersOnly()))
                         {
                             triggersOnly = true;
@@ -1245,7 +1258,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
                 }
                 fmFrames = end - done;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-                if (fmFrames == sub && !triggersOnly) p.engine.cacheVolume();
+                if (fmFrames == sub && !triggersOnly) p.engine.cacheMix();
 #endif
             }
         }

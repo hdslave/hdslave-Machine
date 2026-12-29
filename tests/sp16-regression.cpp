@@ -113,6 +113,44 @@ uint64_t exercise (Client& c, unsigned rate, bool changeRounding, int fmEngine, 
     return a.hash;
 }
 
+// A MIDI clock at the edit frame ends the FM lookahead without changing the
+// sound. Compare that path with a full tick of cached automation.
+uint64_t automatedChord (const char* path, bool clock)
+{
+    Client c (path);
+    c.preset ("fm-keys");
+    const auto* p = c.p;
+    assert (p->activate (p, 44100, 1, 128) && p->start_processing (p));
+    Events e;
+    Audio a (e);
+    for (unsigned b = 0; b < 48; ++b)
+    {
+        e.clear ();
+        if (!b)
+        {
+            e.param (id::fmWidth, 0);
+            e.param (id::fmChorus, 0);
+            e.param (id::filterReso, .64);
+            for (int j = 0; j < 8; ++j) e.note (48 + 2 * j, 0, 100 + j, CLAP_EVENT_NOTE_ON, 0, 1.0 - .05 * j);
+        }
+        if (b == 12) e.note (70, 0, 109);
+        if (b == 30) e.note (-1, 0, -1, CLAP_EVENT_NOTE_OFF, -1);
+        a.block.frames_count = b == 20 ? 37 : b == 21 ? 91 : 64;
+        for (unsigned t = b % 5 ? 0 : 33; t < a.block.frames_count; t += 1 + b % 3)
+        {
+            const auto param = b % 4 == 0 || (b % 4 == 1 && (t & 1)) ? id::filterFreq : id::volume;
+            e.param (param, ((b * 7 + t) % 31) / 30., t);
+            if (clock) e.midi (t, 0xf8);
+        }
+        assert (p->process (p, &a.block) != CLAP_PROCESS_ERROR);
+        a.check ();
+    }
+    assert (a.peak > .01);
+    p->stop_processing (p);
+    p->deactivate (p);
+    return a.hash;
+}
+
 // A chord released between control ticks must sound identical through
 // CLAP and the individual MIDI note-offs. Keep the same named note-ons.
 uint64_t releaseChord (Client& c, unsigned frame, bool gated, bool midi)
@@ -172,6 +210,7 @@ int main (int argc, char** argv)
 {
     assert (argc == 2);
     phaseSteps ();
+    assert (automatedChord (argv[1], false) == automatedChord (argv[1], true));
     Client c (argv[1]);
     // Reuse the same instance across rates. The first four hashes come from the released SP-16 0.2.1-sp16.4 CLAP: every V1
     // must keep them. The other eight runs use FM TONE V2's routing and B2 detune from 0.2.10.

@@ -236,7 +236,7 @@ public:
         subLeft = 0;
         fmSpan = fmRead = 0;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-        fmVolumeOnly = false;
+        fmMixOnly = false;
 #endif
         shaft = 0;
         fmWidthBus.reset();
@@ -556,7 +556,7 @@ public:
     void beginBlock() { ++blockNow; }
 
     // Look ahead only within a control step. Keep events, metering and
-    // effects on the original boundaries even with per-frame volume edits.
+    // effects on the original boundaries even with per-frame volume or cutoff edits.
     uint32_t fmWindow() const
     {
 #if defined(__ARM_NEON)
@@ -570,14 +570,14 @@ public:
 
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
     // Keep scalar gain and envelope boundaries under directed rounding.
-    void cacheVolume()
+    void cacheMix()
     {
 #if MACHINE_SP16
         if (rounding) return;
 #endif
         for (const auto& voice : voices)
             if (voice.on && voice.glideHz) return;
-        fmVolumeOnly = true;
+        fmMixOnly = true;
     }
 #endif
     // A gated operator must see the actual release frame even if the
@@ -676,9 +676,9 @@ public:
                     {
                         float* l = left + done;
                         float* r = right ? right + done : scratch;
-                        if (fmVolumeOnly && !voice.choking)
+                        if (fmMixOnly && !voice.choking)
                         {
-                            fmVolume (voice, l, r, n, subEnd);
+                            fmMix (voice, l, r, n, subEnd);
                             continue;
                         }
                         if (!voice.fadeIn && n == sub)
@@ -729,7 +729,7 @@ public:
                 {
                     fmRead = fmSpan = 0;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-                    fmVolumeOnly = false;
+                    fmMixOnly = false;
 #endif
                 }
             }
@@ -1360,10 +1360,10 @@ private:
     }
 
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-    // A volume edit reaches gain on the next control tick. When a whole
+    // Volume and cutoff latch at the next control tick. When a whole
     // tick is available, keep each voice's mono samples across the edits.
     // Sum and meter each fragment in order on the original event clock.
-    void fmVolume (Voice& voice, float* left, float* right, uint32_t n, bool subEnd)
+    void fmMix (Voice& voice, float* left, float* right, uint32_t n, bool subEnd)
     {
         float* audio = fmBuffer[&voice - voices];
         if (!fmRead)
@@ -2868,7 +2868,7 @@ private:
     // A cached span stays inside one control step and one host block.
     uint32_t fmSpan = 0, fmRead = 0;
 #if defined(__ARM_NEON) && ! defined(__aarch64__)
-    bool fmVolumeOnly = false;
+    bool fmMixOnly = false;
 #endif
     fm::Wave fmWave;
     alignas (16) float fmBuffer[voiceCount][sub];
