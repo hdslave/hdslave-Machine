@@ -103,6 +103,12 @@ struct Plugin
     std::atomic<uint32_t> loads { 0 };
     uint32_t loadsTaken = 0;
     float applied[paramCount] {};
+#if MACHINE_SP16
+    // Put the scope and pending rows ahead of the engine on SP-16. This separates
+    // the voice and wave data from hot constants in the A9 data cache at key-up.
+    std::atomic<float> scope[128] {};
+    uint64_t unreportedRows[rowWords] {};
+#endif
     Engine engine;
     bool active = false;
     // The audio thread's, for the block in hand: a machine changed (its Data reset and told), and the block's last
@@ -112,7 +118,9 @@ struct Plugin
     // Values the plug-in set itself that the host has not heard yet (its queue was full, or a flush came without one),
     // by table row. Each is told again, as it is by then, at the end of the next process or flush; those two never
     // overlap, so these are plain. `unreported` says whether any row may be waiting.
+#if !MACHINE_SP16
     uint64_t unreportedRows[rowWords] {};
+#endif
     bool unreported = false;
     // The machine before KIT: going back to it from KIT keeps its Data as they were. A state keeps it; a preset, or a
     // state from before it was kept, leaves it unknown (kindCount), so leaving KIT then resets Data.
@@ -137,6 +145,8 @@ struct Plugin
 #if MACHINE_SCREEN || MACHINE_SP16
     ui::Model model {};
     int slotPicked = 0;            // KIT: selected by touch on SP-16, or by pad / SLOT on MPC
+#endif
+#if MACHINE_SCREEN
     std::atomic<float> scope[128] {};
 #endif
 };

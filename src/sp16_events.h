@@ -44,8 +44,10 @@ bool noteNameGet (const clap_plugin* plugin, uint32_t pad, clap_note_name* name)
 }
 const clap_plugin_note_name noteNames {noteNameCount, noteNameGet};
 
+// Keep one copy each of askNames and clearScope. Inlining them into the event
+// paths increased instruction cache misses during repeated automation.
 // Either thread: a machine may have changed. The host reads the names again on the main thread, when they did.
-void askNames (Plugin& p)
+[[gnu::noinline]] void askNames (Plugin& p)
 {
     if (p.hostNames && p.hostNames->changed && p.host->request_callback) p.host->request_callback (p.host);
 }
@@ -65,7 +67,7 @@ void redraw (Plugin& p)
         a.host->request_redraw (p.host);
 }
 
-void clearScope (Plugin& p)
+[[gnu::noinline]] void clearScope (Plugin& p)
 {
     for (auto& sample : p.scope) sample.store (0.f, std::memory_order_relaxed);
     p.panel.next.store (0, std::memory_order_release);
